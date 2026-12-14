@@ -1,34 +1,84 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Brand } from "@/components/layout/brand";
+import { ArrowCounterClockwise, WarningCircle } from "@phosphor-icons/react";
 import { authClient } from "@/lib/auth/client";
 import { account } from "@/services/account";
+import { buttonClasses } from "@/components/ui/button";
+import { MemberShell } from "@/components/features/member-shell";
+import { MemberDiscover } from "@/components/features/member-discover";
+import { MemberExplore } from "@/components/features/member-explore";
+import { MemberCommunities } from "@/components/features/member-communities";
+import { CommunityCreateForm } from "@/components/features/community-create-form";
+import { HostWizard } from "@/components/features/host-wizard";
+import { MemberMyActivities } from "@/components/features/member-my-activities";
+import { MemberProfile } from "@/components/features/member-profile";
+import { OnboardingFlow } from "@/components/features/onboarding-flow";
+import { ProfileEditor } from "@/components/features/profile-editor";
 import type { Profile } from "@/types/profile";
-import { ProfileEditor } from "./profile-editor";
 
-const sections = ["Discover", "Explore", "Host", "My Activities", "Profile"];
-const paths = ["discover", "explore", "host", "my-activities", "profile"];
+function MemberSkeleton({ isOnboarding }: { isOnboarding: boolean }) {
+  return (
+    <div role="status" aria-label="Loading your profile" className="grid gap-8">
+      <span className="sr-only">Loading your profile...</span>
+      {isOnboarding ? (
+        <div className="mx-auto w-full max-w-2xl space-y-6 py-8">
+          <div className="h-2 w-full animate-pulse rounded-full bg-[var(--surface-tint)]" />
+          <div className="h-72 animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--surface)]" />
+        </div>
+      ) : (
+        <>
+          <div className="grid gap-3 border-b border-[var(--border)] pb-8">
+            <div className="h-4 w-40 animate-pulse rounded-full bg-[var(--surface-tint)]" />
+            <div className="h-10 w-72 max-w-full animate-pulse rounded-xl bg-[var(--surface-tint)]" />
+            <div className="h-5 w-96 max-w-full animate-pulse rounded-lg bg-[var(--surface-subtle)]" />
+          </div>
+          <div className="h-64 animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--surface)]" />
+        </>
+      )}
+    </div>
+  );
+}
 
-export function MemberPage({ section }: { section: string }) {
+export function MemberPage({
+  section,
+  editId,
+  communityId,
+}: {
+  section: string;
+  editId?: string;
+  communityId?: string;
+}) {
   const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
+
   useEffect(() => {
     let active = true;
-    account<Profile>("/me").then(data => {
-      if (!active) return;
-      if (!data.onboardingComplete && section !== "onboarding") router.replace("/onboarding");
-      else if (data.onboardingComplete && section === "onboarding") router.replace("/home/discover");
-      else setProfile(data);
-    }).catch(err => { if (active) setError(err instanceof Error ? err.message : "Unable to load profile."); });
-    return () => { active = false; };
+    account<Profile>("/me")
+      .then((data) => {
+        if (!active) return;
+        if (!data.onboardingComplete && section !== "onboarding") {
+          router.replace("/onboarding");
+        } else if (data.onboardingComplete && section === "onboarding") {
+          router.replace("/home/discover");
+        } else {
+          setProfile(data);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Unable to load profile.");
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [section, router, reload]);
 
   async function logout() {
@@ -37,35 +87,89 @@ export function MemberPage({ section }: { section: string }) {
       const result = await authClient.signOut();
       if (result.error) throw Error();
       location.replace("/");
-    } catch { setError("Unable to sign out. Try again."); setSigningOut(false); }
+    } catch {
+      setError("Unable to sign out. Try again.");
+      setSigningOut(false);
+    }
   }
+
   function saved(value: Profile) {
-    if (section === "onboarding") router.replace("/home/discover");
-    else { setProfile(value); setEditing(false); }
+    if (section === "onboarding") {
+      router.replace("/home/discover");
+    } else {
+      setProfile(value);
+      setEditing(false);
+    }
   }
-  const placeholders: Record<string, string> = {
-    discover: "There are no published activities in your area yet. Come back to see what your neighbours are planning.",
-    explore: "Browse activities by town and interest once local hosts begin publishing.",
-    host: "Hosting will open in a later release. You can add your interests to your profile now.",
-    "my-activities": "Your joined and hosted activities will appear here when participation opens.",
-  };
-  return <><header className="topbar wrap"><Brand />
-    {section !== "onboarding" && <nav className="member-nav" aria-label="Application">{paths.map((path, index) =>
-      <Link key={path} href={"/home/" + path} aria-current={section === path ? "page" : undefined}>{sections[index]}</Link>)}</nav>}
-    <details className="menu"><summary>{profile?.displayName || "Account"}</summary><div>
-      <Link href="/home/profile">My profile</Link><button type="button" onClick={logout} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button>
-    </div></details></header>
-    <main className="wrap member-main">
-      {error && <div role="alert">{error} <button onClick={() => { setError(""); setReload(reload + 1); }}>Retry</button> <Link href="/auth/login">Sign in</Link></div>}
-      {!profile && !error && <p role="status">Loading your profile…</p>}
-      {profile && (section === "onboarding" || editing ? <ProfileEditor profile={profile} onSave={saved} /> :
-        section === "profile" ? <article className="profile">
-          {profile.profileImageUrl && <Image unoptimized referrerPolicy="no-referrer" width={88} height={88} src={profile.profileImageUrl} alt="" />}
-          <p className="eyebrow">Your profile</p><h1>{profile.displayName}</h1><p>@{profile.username} · {profile.location?.name}</p>
-          <p>{profile.bio || "Add a bio to introduce yourself."}</p><h2>Interests</h2>
-          <p>{profile.interests.map(row => row.interest.name).join(" · ")}</p><p>Email · {profile.email}</p>
-          <button className="button" onClick={() => setEditing(true)}>Edit profile</button></article> :
-        <article className="empty-state"><p className="eyebrow">{profile.location?.name} · North Bengal</p>
-          <h1>{sections[paths.indexOf(section)]}</h1><p>{placeholders[section]}</p><Link className="text-link" href="/home/profile">View your profile →</Link></article>)}
-    </main></>;
+
+  const isOnboarding = section === "onboarding";
+
+  return (
+    <MemberShell
+      section={section === "communities-new" ? "communities" : section}
+      profile={profile}
+      signingOut={signingOut}
+      onLogout={logout}
+    >
+      {error && (
+        <div
+          role="alert"
+          className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-4 text-sm font-medium text-[var(--danger)]"
+        >
+          <div className="flex items-center gap-2.5">
+            <WarningCircle className="h-5 w-5 shrink-0" weight="fill" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setError("");
+                setReload(reload + 1);
+              }}
+              className={buttonClasses({ variant: "secondary", size: "sm" })}
+            >
+              <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
+            <Link href="/auth/login" className={buttonClasses({ variant: "primary", size: "sm" })}>
+              Sign in
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {!profile && !error && <MemberSkeleton isOnboarding={isOnboarding} />}
+
+      {profile &&
+        (isOnboarding ? (
+          <OnboardingFlow profile={profile} onSave={saved} />
+        ) : editing ? (
+          <ProfileEditor
+            profile={profile}
+            onSave={saved}
+            onCancel={() => setEditing(false)}
+          />
+        ) : section === "profile" ? (
+          <MemberProfile profile={profile} onEdit={() => setEditing(true)} />
+        ) : section === "discover" ? (
+          <MemberDiscover profile={profile} />
+        ) : section === "explore" ? (
+          <MemberExplore profile={profile} />
+        ) : section === "communities" ? (
+          <MemberCommunities profile={profile} />
+        ) : section === "communities-new" ? (
+          <CommunityCreateForm profile={profile} />
+        ) : section === "host" ? (
+          <HostWizard
+            key={editId ?? communityId ?? "new"}
+            profile={profile}
+            editId={editId}
+            initialCommunityId={communityId}
+          />
+        ) : section === "my-activities" ? (
+          <MemberMyActivities />
+        ) : null)}
+    </MemberShell>
+  );
 }

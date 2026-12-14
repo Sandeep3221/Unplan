@@ -6,8 +6,8 @@ Every coding agent must read this file and inspect the relevant implementation a
 
 - Unplan helps people discover, host, and join in-person activities. North Bengal is the initial region. See [PRODUCT.md](docs/PRODUCT.md) for scope.
 - Keep `frontend/` and `backend/` independently installable and runnable with npm. The backend is a modular monolith with PostgreSQL. Obtain approval before major architectural changes.
-- Use Next.js App Router, TypeScript, Tailwind CSS, and ESLint in the frontend. Put routes in `src/app/`, reusable components under `src/components/`, and supporting code in `hooks/`, `services/`, `lib/`, `types/`, or `utils/` as appropriate.
-- Use Express and strict TypeScript in the backend. Keep app composition in `src/app.ts` and HTTP startup and shutdown in `src/server.ts`. Put domain modules in `src/modules/` and shared configuration, middleware, and infrastructure in `config/`, `middleware/`, and `lib/`.
+- Use Next.js App Router, TypeScript, Tailwind CSS, and ESLint in the frontend. Put routes in `src/app/`, reusable components under `src/components/`, and supporting code in `hooks/`, `services/`, `lib/`, `types/`, or `utils/` as appropriate. Follow `frontend/AGENTS.md` for mobile-first design tokens, typography, iconography, motion, mutually exclusive UI states, and accessibility conventions.
+- Use Express and strict TypeScript in the backend. Keep app composition in `src/app.ts` and HTTP startup and shutdown in `src/server.ts`. Put domain modules in `src/modules/` (`auth/`, `health/`, `users/`, `experiences/`, `participation/`, `communities/`) and shared configuration, middleware, and infrastructure in `config/`, `middleware/` (`errors.ts`, `rate-limit.ts`), and `lib/` (`api-response.ts`, `http-error.ts`, `image.ts`, `prisma.ts`, `storage.ts`).
 
 ## Engineering principles
 

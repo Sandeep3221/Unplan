@@ -1,0 +1,129 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { List, X } from "@phosphor-icons/react";
+import { Brand } from "@/components/layout/brand";
+import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { buttonClasses } from "@/components/ui/button";
+import { Z_INDEX } from "@/lib/z-index";
+
+export function PublicNav() {
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
+  return (
+    <header
+      style={{ zIndex: Z_INDEX.stickyHeader }}
+      className="sticky top-0 border-b border-[var(--border)] bg-[var(--nav-backdrop)] backdrop-blur-md"
+    >
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <Brand />
+
+        <nav aria-label="Main navigation" className="hidden items-center gap-7 md:flex">
+          <a
+            href="#categories"
+            className="text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
+          >
+            Activities
+          </a>
+          <a
+            href="#previews"
+            className="text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
+          >
+            Previews
+          </a>
+          <a
+            href="#how-it-works"
+            className="text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
+          >
+            How it works
+          </a>
+        </nav>
+
+        <div className="hidden items-center gap-2.5 md:flex">
+          <ThemeToggle />
+          <Link href="/auth/login" className={buttonClasses({ variant: "ghost", size: "sm" })}>
+            Sign in
+          </Link>
+          <Link href="/auth/register" className={buttonClasses({ variant: "primary", size: "sm" })}>
+            Get started
+          </Link>
+        </div>
+
+        <div className="flex items-center gap-2 md:hidden">
+          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => setOpen((prev) => !prev)}
+            aria-expanded={open}
+            aria-controls="mobile-public-menu"
+            aria-label={open ? "Close navigation menu" : "Open navigation menu"}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]"
+          >
+            {open ? (
+              <X className="h-5 w-5" weight="regular" aria-hidden="true" />
+            ) : (
+              <List className="h-5 w-5" weight="regular" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div
+          id="mobile-public-menu"
+          className="border-t border-[var(--border)] bg-[var(--surface)] px-4 py-4 md:hidden"
+        >
+          <nav aria-label="Mobile navigation" className="grid gap-1">
+            <a
+              href="#categories"
+              onClick={() => setOpen(false)}
+              className="flex min-h-[44px] items-center rounded-xl px-3 text-[15px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+            >
+              Activities
+            </a>
+            <a
+              href="#previews"
+              onClick={() => setOpen(false)}
+              className="flex min-h-[44px] items-center rounded-xl px-3 text-[15px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+            >
+              Previews
+            </a>
+            <a
+              href="#how-it-works"
+              onClick={() => setOpen(false)}
+              className="flex min-h-[44px] items-center rounded-xl px-3 text-[15px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+            >
+              How it works
+            </a>
+            <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-[var(--border)] pt-3">
+              <Link
+                href="/auth/login"
+                onClick={() => setOpen(false)}
+                className={buttonClasses({ variant: "secondary", size: "md", className: "w-full" })}
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/auth/register"
+                onClick={() => setOpen(false)}
+                className={buttonClasses({ variant: "primary", size: "md", className: "w-full" })}
+              >
+                Get started
+              </Link>
+            </div>
+          </nav>
+        </div>
+      )}
+    </header>
+  );
+}

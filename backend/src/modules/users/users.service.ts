@@ -1,4 +1,5 @@
-import type { PrismaClient } from "../../generated/prisma/client.ts";
+import type { Prisma, PrismaClient } from "../../generated/prisma/client.ts";
+import type { TemporalState } from "../experiences/experiences.service.ts";
 import type { Identity } from "../auth/neon.ts";
 import type { ProfileChanges } from "./validation.ts";
 
@@ -40,4 +41,156 @@ export function saveProfile(db: PrismaClient, userId: string, changes: ProfileCh
     }
     return tx.user.findUniqueOrThrow({ where: { id: userId }, select: profileFields });
   });
+}
+
+const publicHostedInclude = {
+  category: { select: { id: true, name: true, slug: true } },
+  location: { select: { id: true, name: true, district: true, state: true, country: true } },
+  community: { select: { id: true, slug: true, name: true, visibility: true, status: true } },
+  host: { select: { username: true, displayName: true, profileImageUrl: true } },
+  coverImage: { select: { id: true, mimeType: true, fileSize: true } },
+  _count: { select: { participants: { where: { status: "CONFIRMED" } } } },
+  participants: {
+    where: { status: "CONFIRMED" },
+    take: 3,
+    orderBy: { confirmedAt: "asc" as const },
+    select: {
+      user: { select: { username: true, displayName: true, profileImageUrl: true } },
+    },
+  },
+} as const;
+
+type PublicHostedRow = Prisma.ExperienceGetPayload<{ include: typeof publicHostedInclude }>;
+
+function formatHostedExperience(row: PublicHostedRow, now: Date) {
+  const confirmedCount = row._count.participants;
+  const remainingSpots =
+    row.maxCapacity !== null ? Math.max(0, row.maxCapacity - confirmedCount) : null;
+  let temporalState: TemporalState = "UPCOMING";
+  if (row.endsAt && row.endsAt.getTime() <= now.getTime()) temporalState = "COMPLETED";
+  else if (row.startsAt && row.startsAt.getTime() <= now.getTime()) temporalState = "ONGOING";
+
+  return {
+    id: row.id,
+    slug: row.slug,
+    title: row.title,
+    description: row.description,
+    type: row.type,
+    status: row.status,
+    temporalState,
+    destination: row.destination,
+    startsAt: row.startsAt?.toISOString() ?? null,
+    endsAt: row.endsAt?.toISOString() ?? null,
+    maxCapacity: row.maxCapacity,
+    confirmedCount,
+    remainingSpots,
+    confirmedAvatars: row.participants.map((p) => p.user),
+    joiningMethod: row.joiningMethod,
+    requirements: row.requirements,
+    category: row.category,
+    location: row.location,
+    community: row.community,
+    host: row.host,
+    coverImage: row.coverImage
+      ? {
+          id: row.coverImage.id,
+          mimeType: row.coverImage.mimeType,
+          fileSize: row.coverImage.fileSize,
+          url: `/api/v1/experiences/${row.id}/cover`,
+        }
+      : null,
+    publishedAt: row.publishedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function readPublicProfile(db: PrismaClient, usernameValue: string) {
+  const user = await db.user.findUnique({
+    where: { username: usernameValue },
+    select: {
+      id: true,
+      status: true,
+      onboardingComplete: true,
+      username: true,
+      displayName: true,
+      bio: true,
+      profileImageUrl: true,
+      location: { select: { id: true, name: true, district: true, state: true, country: true } },
+      interests: {
+        select: { interest: { select: { id: true, name: true, slug: true } } },
+        orderBy: { interest: { name: "asc" } },
+      },
+    },
+  });
+
+  if (!user || user.status !== "ACTIVE" || !user.onboardingComplete || !user.username) {
+    return null;
+  }
+
+  const now = new Date();
+  const [hosted, publicMemberships] = await Promise.all([
+    db.experience.findMany({
+      where: {
+        hostId: user.id,
+        status: "PUBLISHED",
+        endsAt: { gt: now },
+        OR: [{ communityId: null }, { community: { visibility: "PUBLIC" } }],
+      },
+      include: publicHostedInclude,
+      orderBy: [{ startsAt: "asc" }, { publishedAt: "desc" }],
+      take: 12,
+    }),
+    db.communityMember.findMany({
+      where: {
+        userId: user.id,
+        status: "ACTIVE",
+        community: { visibility: "PUBLIC", status: "ACTIVE" },
+      },
+      orderBy: [{ role: "asc" }, { joinedAt: "asc" }],
+      take: 12,
+      select: {
+        role: true,
+        community: {
+          select: {
+            id: true,
+            slug: true,
+            name: true,
+            visibility: true,
+            avatarStorageKey: true,
+            coverStorageKey: true,
+            category: { select: { id: true, name: true, slug: true } },
+            location: { select: { id: true, name: true, district: true, state: true, country: true } },
+            _count: { select: { members: { where: { status: "ACTIVE" } } } },
+          },
+        },
+      },
+    }),
+  ]);
+
+  return {
+    username: user.username,
+    displayName: user.displayName,
+    profileImageUrl: user.profileImageUrl,
+    bio: user.bio,
+    location: user.location,
+    interests: user.interests.map((row) => row.interest),
+    hostedExperiences: hosted.map((row) => formatHostedExperience(row, now)),
+    publicCommunities: publicMemberships.map((row) => ({
+      id: row.community.id,
+      slug: row.community.slug,
+      name: row.community.name,
+      role: row.role,
+      visibility: row.community.visibility,
+      category: row.community.category,
+      location: row.community.location,
+      activeMemberCount: row.community._count.members,
+      avatarUrl: row.community.avatarStorageKey
+        ? `/api/v1/communities/${row.community.id}/avatar`
+        : null,
+      coverUrl: row.community.coverStorageKey
+        ? `/api/v1/communities/${row.community.id}/cover`
+        : null,
+    })),
+  };
 }

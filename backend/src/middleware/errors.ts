@@ -1,7 +1,9 @@
+import multer from "multer";
 import { ZodError } from "zod";
 import { Prisma } from "../generated/prisma/client.ts";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import { sendError } from "../lib/api-response.ts";
+import { AppError } from "../lib/http-error.ts";
 
 export const notFound: RequestHandler = (_req, res) => {
   sendError(res, 404, "NOT_FOUND", "Route not found.");
@@ -13,14 +15,39 @@ export const handleError: ErrorRequestHandler = (error: unknown, req, res, next)
     return;
   }
 
+  if (error instanceof AppError) {
+    return sendError(res, error.status, error.code, error.message);
+  }
+
+  if (error instanceof multer.MulterError) {
+    if (error.code === "LIMIT_FILE_SIZE") {
+      return sendError(res, 413, "FILE_TOO_LARGE", "Cover image must be 5 MB or smaller.");
+    }
+    return sendError(res, 400, "INVALID_UPLOAD", "Upload a single valid cover image file.");
+  }
+
   if (error instanceof ZodError) {
-    return sendError(res, 400, "INVALID_INPUT", "Check the submitted profile fields.");
+    const firstIssue = error.issues[0];
+    const message = firstIssue?.message || "Check the submitted fields.";
+    return sendError(res, 400, "INVALID_INPUT", message);
   }
+
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === "P2002") return sendError(res, 409, "USERNAME_TAKEN", "That username is taken.");
-    if (error.code === "P2003") return sendError(res, 400, "INVALID_SELECTION", "Choose an available location and interests.");
-    if (error.code === "P2025") return sendError(res, 403, "ACCOUNT_UNAVAILABLE", "Account is unavailable.");
+    if (error.code === "P2002") {
+      const target = Array.isArray(error.meta?.target) ? error.meta.target.join(",") : "";
+      if (target.includes("username")) {
+        return sendError(res, 409, "USERNAME_TAKEN", "That username is taken.");
+      }
+      return sendError(res, 409, "CONFLICT", "A conflicting record already exists.");
+    }
+    if (error.code === "P2003") {
+      return sendError(res, 400, "INVALID_SELECTION", "Choose an available option.");
+    }
+    if (error.code === "P2025") {
+      return sendError(res, 403, "ACCOUNT_UNAVAILABLE", "Account is unavailable.");
+    }
   }
+
   const type = error instanceof Error && "type" in error ? error.type : undefined;
 
   switch (type) {

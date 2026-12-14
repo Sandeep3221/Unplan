@@ -1,28 +1,90 @@
 # API
 
-The local API base is `http://localhost:4000/api/v1`. Responses use JSON. Success responses have `success: true` and a `data` field. Error responses have `success: false` and an `error` object containing a stable `code` and a human-readable `message`. Clients should branch on the HTTP status or error code.
+The local API base is `http://localhost:4000/api/v1`. JSON responses follow `{"success": true, "data": ...}` on success and `{"success": false, "error": {"code": "...", "message": "..."}}` on failure. Express attaches an `X-Request-Id` header for log correlation.
 
-## Implemented endpoints
+## Health Probes
 
 | Method and path | Result |
 | --- | --- |
 | `GET /api/v1/health` | 200 with `{"success":true,"data":{"status":"ok"}}` when the API is serving requests. |
-| `GET /api/v1/ready` | 200 with `{"success":true,"data":{"status":"ready","database":"up"}}` after a successful PostgreSQL query. |
-| `GET /api/v1/ready` | 503 with `{"success":false,"error":{"code":"DATABASE_UNAVAILABLE","message":"Database is unavailable."}}` when the database is missing or unreachable. |
+| `GET /api/v1/ready` | 200 with `{"success":true,"data":{"status":"ready","database":"up"}}` or 503 `DATABASE_UNAVAILABLE`. |
 
-## Account endpoints
+## Account Endpoints
 
-All endpoints below are relative to `/api/v1/account`. Send `Authorization: Bearer <Neon JWT>`. A verified email and active local account are required. The API synchronizes the signed identity on access. Profiles contain display name, username, email, bio, image URL, location, interest memberships and onboarding state.
+All `/api/v1/account/*` endpoints require `Authorization: Bearer <Neon JWT>`, a verified email, and an active account (`Cache-Control: private, no-store`).
 
 | Endpoint | Request and result |
 | --- | --- |
-| `POST /sync` | Synchronize the identity and return its profile. Repeated calls use the same account. |
-| `GET /me` | Read the caller's profile. |
-| `GET /locations` and `GET /interests` | List catalog choices sorted by name. |
-| `GET /username?username=trail_walker` | Return `{available: true}` or false. The caller may retain their current username. |
-| `PUT /onboarding` | Supply `displayName`, `username`, `locationId` and `interestIds`. Save all fields and complete onboarding atomically. |
-| `PATCH /me` | Supply one or more editable fields. Also accepts nullable `bio` and HTTPS `profileImageUrl`. An interest list replaces the current selection. |
+| `POST /api/v1/account/sync` | Synchronize the Neon identity and return the user's profile. |
+| `GET /api/v1/account/me` | Read the caller's profile. |
+| `GET /api/v1/account/locations` | List supported towns sorted by name. |
+| `GET /api/v1/account/interests` | List member interests sorted by name. |
+| `GET /api/v1/account/username?username=...` | Return `{available: boolean}` for username availability. |
+| `PUT /api/v1/account/onboarding` | Save `displayName`, `username`, `locationId`, and `interestIds` atomically and complete onboarding. |
+| `PATCH /api/v1/account/me` | Update profile fields (`bio` max 300, HTTPS `profileImageUrl`, etc.). |
+| `GET /api/v1/account/experiences` | List experiences hosted by the caller. Optional `lifecycle` filter (`all`, `draft`, `upcoming`, `ongoing`, `past`, `cancelled`). Includes private `meetingPoint`, coordinates, and `confirmedCount`. |
+| `GET /api/v1/account/experiences/:id` | Read host owner-detail and draft preview for an owned experience (`403 FORBIDDEN` for non-owners). |
+| `GET /api/v1/account/experiences/:id/cover` | Retrieve cover image bytes for any owned experience (including unpublished drafts). |
+| `GET /api/v1/account/participations` | List the caller's participations (`view=going \| requests \| all`, paginated). Includes `privateDetails` (`meetingPoint`, coordinates) only for `CONFIRMED` entries. |
+| `GET /api/v1/account/saved-experiences` | List experiences bookmarked by the caller (paginated, ordered by `savedAt` desc). |
 
-Usernames contain 3–30 lowercase letters, numbers or underscores. Display names have 1–80 characters. Select a valid location UUID and 1–12 distinct interest UUIDs. Bios have a 300-character limit. Unknown fields and invalid selections return 400. A username collision returns 409. Authentication failures return 401, unverified or inactive accounts receive 403, and unavailable authentication infrastructure returns 503. Identity, email, role, status and onboarding flags are server-owned.
+## Public Catalog, Profiles & Experience Discovery
 
-Both probes send `Cache-Control: no-store`. Unmatched endpoints return 404 with `NOT_FOUND`. The central error handler returns 400 for malformed JSON, 413 when a JSON request exceeds 100 KB, and 415 for unsupported request body encodings. Unexpected errors return 500 with a generic message. Responses handled by Express include an `X-Request-Id` for log correlation.
+| Endpoint | Request and result |
+| --- | --- |
+| `GET /api/v1/categories` | List active experience categories ordered by `displayOrder`, `name`. |
+| `GET /api/v1/locations` | List supported towns sorted by name. |
+| `GET /api/v1/users/:username` | Public host profile (`displayName`, `username`, `profileImageUrl`, `bio`, `location`, `interests`, and active upcoming `hostedExperiences`). Returns `404` for unknown, suspended, or un-onboarded accounts; omits `email` and auth IDs. |
+| `GET /api/v1/experiences` | Paginated published experiences. Filters: `locationId`, `categoryId`, `category` (slug), `type`, `q`, `timeframe` (`upcoming \| today \| week \| month \| all`), `from`/`to`, `sort` (`upcoming \| newest`), `page`, `limit` (1-24). Includes `confirmedCount`, `remainingSpots`, and up to 3 `confirmedAvatars`. With optional bearer auth, also includes batched `isSaved`, `myParticipationStatus`, and `isHost`. Excludes `DRAFT`, `CANCELLED`, and ended experiences unless `timeframe=all`. |
+| `GET /api/v1/experiences/:slug` | Public details for a `PUBLISHED` or `CANCELLED` experience (`404` for drafts) including `confirmedCount`, `remainingSpots`, and up to 3 `confirmedAvatars`. Omits `meetingPoint`, coordinates, and host `email`. |
+| `GET /api/v1/experiences/:id/cover` | Stream public cover image for a `PUBLISHED` experience (`404` for drafts/missing covers, `503 STORAGE_UNAVAILABLE` if storage is unconfigured). |
+
+## Host Experience Management
+
+All mutation endpoints below require `Authorization: Bearer <Neon JWT>`, verified email, active account, completed onboarding (`403 ONBOARDING_REQUIRED`), and host ownership (`403 FORBIDDEN`). Rate-limited (`429 RATE_LIMITED`).
+
+| Endpoint | Request and result |
+| --- | --- |
+| `POST /api/v1/experiences` | Create a `DRAFT` experience (`201`). Incomplete details are permitted while drafting. |
+| `PATCH /api/v1/experiences/:id` | Update a `DRAFT` or `PUBLISHED` experience (`409 EXPERIENCE_CANCELLED` if cancelled; `409 CAPACITY_BELOW_CONFIRMED` if reducing `maxCapacity` below current confirmed participants). |
+| `POST /api/v1/experiences/:id/publish` | Atomically transition `DRAFT` -> `PUBLISHED`. Requires complete valid fields and a future `startsAt` (`400 INCOMPLETE_EXPERIENCE` / `START_TIME_IN_PAST`, `409 CANNOT_REPUBLISH_CANCELLED`). |
+| `POST /api/v1/experiences/:id/cancel` | Atomically transition `PUBLISHED` -> `CANCELLED` (`409 CANNOT_CANCEL_DRAFT`). Cancelled experiences cannot be republished and lock out new joins/approvals. |
+| `DELETE /api/v1/experiences/:id` | Permanently delete an unpublished `DRAFT` and remove any associated cover object from storage (`409 CANNOT_DELETE_NON_DRAFT` for published/cancelled). |
+| `PUT /api/v1/experiences/:id/cover` | Upload or replace the cover image via `multipart/form-data` field `cover` (JPEG/PNG/WebP, max 5 MB). Validates image bytes/dimensions, strips EXIF/GPS metadata, uploads new object before DB commit, cleans up previous cover after DB commit, and compensates on DB failure. |
+| `DELETE /api/v1/experiences/:id/cover` | Remove the cover image from `ExperienceMedia` and delete its object from Neon Object Storage. |
+
+## Participation & Saved Experiences
+
+All endpoints below require `Authorization: Bearer <Neon JWT>`, verified email, active account, and completed onboarding (`403 ONBOARDING_REQUIRED`) for mutations.
+
+| Endpoint | Request and result |
+| --- | --- |
+| `GET /api/v1/experiences/:id/participation` | Read caller's `isHost`, `isSaved`, `participation`, capacity counts, and `privateDetails` (populated only when host or `CONFIRMED`). |
+| `POST /api/v1/experiences/:id/join` | Join (`INSTANT` -> `CONFIRMED`) or request (`APPROVAL_REQUIRED` -> `PENDING`, optional `message` max 300 chars). Enforces `FOR UPDATE` row lock, rejects hosts (`409`), duplicates (`409`), full capacity (`409 EXPERIENCE_FULL`), and `REJECTED`/`REMOVED` users (`403`); allows `WITHDRAWN` users to rejoin. |
+| `POST /api/v1/experiences/:id/leave` | Withdraw a `PENDING` request or leave `CONFIRMED` participation -> `WITHDRAWN` before `startsAt`. |
+| `POST /api/v1/experiences/:id/save` | Idempotently bookmark an eligible published experience (`404` for drafts, `409` if cancelled). |
+| `DELETE /api/v1/experiences/:id/save` | Remove a bookmark idempotently. |
+| `GET /api/v1/experiences/:id/participants` | Host-only participant list (optional `status` filter, paginated) including participant public summaries and request `message`s. |
+| `POST /api/v1/experiences/:id/participants/:participantId/approve` | Host-only atomic `PENDING` -> `CONFIRMED` with `FOR UPDATE` capacity check (`409 EXPERIENCE_FULL` when full). |
+| `POST /api/v1/experiences/:id/participants/:participantId/reject` | Host-only `PENDING` -> `REJECTED`. |
+| `POST /api/v1/experiences/:id/participants/:participantId/remove` | Host-only `CONFIRMED` -> `REMOVED` before `startsAt`. |
+
+## Communities & Local Clubs
+
+| Endpoint | Request and result |
+| --- | --- |
+| `GET /api/v1/communities` | Paginated `ACTIVE` communities filtered by `locationId`, `category`, `visibility`, `q`, and `sort` (`members \| newest`). Uses optional auth to include caller `myRole` and `myMembershipStatus`. |
+| `GET /api/v1/account/communities` | Caller's owned, moderated, joined, or pending communities (`filter=all \| owned \| moderating \| joined \| pending`). |
+| `GET /api/v1/communities/:slug` | Public details, or limited discovery preview (`isPreviewOnly: true`) for `PRIVATE` communities when the caller is not an `ACTIVE` member. |
+| `POST /api/v1/communities` | Create a community and initial `OWNER` membership atomically (`201`). Requires onboarding. |
+| `PATCH /api/v1/communities/:id` | Owner-only settings update (`name`, `description`, `guidelines`, `categoryId`, `locationId`, `visibility`). Blocked if `ARCHIVED`. |
+| `POST /api/v1/communities/:id/archive` | Owner-only transition `ACTIVE` -> `ARCHIVED` (blocks new posts, joins, and club experience hosting while preserving history). |
+| `PUT/DELETE /api/v1/communities/:id/avatar` & `.../cover` | Owner-only image upload/replacement (`image` multipart field, max 5 MB, sanitized with `sharp`) or removal; `GET` streams bytes from Neon Object Storage. |
+| `POST /api/v1/communities/:id/join` & `.../leave` | Instant `ACTIVE` join for `PUBLIC`, `PENDING` request for `PRIVATE` (`REJECTED`/`REMOVED` blocked with `403`). `OWNER` cannot leave (`409`). |
+| `GET /api/v1/communities/:id/members` | Active members (requires `ACTIVE` membership for `PRIVATE` clubs) or `PENDING` requests (Owner/Moderator only). |
+| `POST /api/v1/communities/:id/members/:memberId/approve\|reject\|remove` | Moderator/Owner request decisions and member removal (moderators cannot remove owner or other moderators). |
+| `PATCH /api/v1/communities/:id/members/:memberId/role` | Owner-only promotion/demotion (`MODERATOR \| MEMBER`). |
+| `GET/POST/PATCH/DELETE /api/v1/communities/:id/posts` | Chronological club feed (`DISCUSSION` or Owner/Mod `ANNOUNCEMENT` + `isPinned`). Strict `ACTIVE` membership check for `PRIVATE` clubs; moderators cannot delete owner posts. |
+| `PUT/GET /api/v1/communities/:id/posts/:postId/media` | Post author photo upload (<= 5 MB, stripped metadata) and privacy-enforced retrieval (`403` for non-members on `PRIVATE` clubs). |
+| `POST/DELETE /api/v1/communities/:id/posts/:postId/like` | Idempotent `ACTIVE` member like toggle using `[postId, userId]` composite PK. |
+| `GET/POST/DELETE /api/v1/communities/:id/posts/:postId/comments` | Paginated plain-text comments (max 500 chars) with author/moderator deletion rules. |

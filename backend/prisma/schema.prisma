@@ -1,8 +1,8 @@
 generator client {
-  provider               = "prisma-client"
-  output                 = "../src/generated/prisma"
-  moduleFormat           = "esm"
-  importFileExtension    = "ts"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
 }
 
 datasource db {
@@ -13,46 +13,132 @@ datasource db {
 enum Role {
   USER
   ADMIN
+
   @@schema("public")
 }
 
 enum AccountStatus {
   ACTIVE
   SUSPENDED
+
+  @@schema("public")
+}
+
+enum ExperienceType {
+  SPONTANEOUS
+  PLANNED
+  ORGANIZED
+
+  @@schema("public")
+}
+
+enum ExperienceStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+
+  @@schema("public")
+}
+
+enum JoiningMethod {
+  INSTANT
+  APPROVAL_REQUIRED
+
+  @@schema("public")
+}
+
+enum ParticipationStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  WITHDRAWN
+  REMOVED
+
+  @@schema("public")
+}
+
+enum CommunityVisibility {
+  PUBLIC
+  PRIVATE
+
+  @@schema("public")
+}
+
+enum CommunityStatus {
+  ACTIVE
+  ARCHIVED
+
+  @@schema("public")
+}
+
+enum CommunityRole {
+  OWNER
+  MODERATOR
+  MEMBER
+
+  @@schema("public")
+}
+
+enum CommunityMembershipStatus {
+  PENDING
+  ACTIVE
+  REJECTED
+  LEFT
+  REMOVED
+
+  @@schema("public")
+}
+
+enum CommunityPostType {
+  DISCUSSION
+  ANNOUNCEMENT
+
   @@schema("public")
 }
 
 model User {
-  id                 String        @id @default(uuid()) @db.Uuid
-  neonIdentityId     String        @unique
-  username           String?       @unique @db.VarChar(30)
-  displayName        String?       @db.VarChar(80)
+  id                 String                  @id @default(uuid()) @db.Uuid
+  neonIdentityId     String                  @unique
+  username           String?                 @unique @db.VarChar(30)
+  displayName        String?                 @db.VarChar(80)
   email              String
   profileImageUrl    String?
-  bio                String?       @db.VarChar(300)
-  locationId         String?       @db.Uuid
-  location           Location?     @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  role               Role          @default(USER)
-  status             AccountStatus @default(ACTIVE)
-  onboardingComplete Boolean       @default(false)
+  bio                String?                 @db.VarChar(300)
+  locationId         String?                 @db.Uuid
+  location           Location?               @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  role               Role                    @default(USER)
+  status             AccountStatus           @default(ACTIVE)
+  onboardingComplete Boolean                 @default(false)
   interests          UserInterest[]
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
-  @@schema("public")
+  hostedExperiences  Experience[]
+  participations     ExperienceParticipant[]
+  savedExperiences   SavedExperience[]
+  ownedCommunities   Community[]
+  communityMembers   CommunityMember[]
+  communityPosts     CommunityPost[]
+  communityLikes     CommunityPostLike[]
+  communityComments  CommunityPostComment[]
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
   @@index([locationId])
+  @@schema("public")
 }
 
 model Location {
-  id        String  @id @default(uuid()) @db.Uuid
-  name      String
-  district  String
-  state     String
-  country   String
-  latitude  Float?
-  longitude Float?
-  users     User[]
-  @@schema("public")
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  district    String
+  state       String
+  country     String
+  latitude    Float?
+  longitude   Float?
+  users       User[]
+  experiences Experience[]
+  communities Community[]
+
   @@unique([name, district, state, country])
+  @@schema("public")
 }
 
 model Interest {
@@ -60,6 +146,7 @@ model Interest {
   name  String
   slug  String         @unique
   users UserInterest[]
+
   @@schema("public")
 }
 
@@ -68,7 +155,220 @@ model UserInterest {
   interestId String   @db.Uuid
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   interest   Interest @relation(fields: [interestId], references: [id], onDelete: Restrict)
-  @@schema("public")
+
   @@id([userId, interestId])
   @@index([interestId])
+  @@schema("public")
+}
+
+model Category {
+  id           String       @id @default(uuid()) @db.Uuid
+  name         String       @db.VarChar(80)
+  slug         String       @unique @db.VarChar(80)
+  description  String?      @db.VarChar(240)
+  isActive     Boolean      @default(true)
+  displayOrder Int          @default(0)
+  experiences  Experience[]
+  communities  Community[]
+
+  @@index([isActive, displayOrder])
+  @@schema("public")
+}
+
+model Experience {
+  id            String                  @id @default(uuid()) @db.Uuid
+  hostId        String                  @db.Uuid
+  host          User                    @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  categoryId    String?                 @db.Uuid
+  category      Category?               @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  locationId    String?                 @db.Uuid
+  location      Location?               @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  communityId   String?                 @db.Uuid
+  community     Community?              @relation(fields: [communityId], references: [id], onDelete: Restrict)
+  slug          String                  @unique @db.VarChar(140)
+  title         String?                 @db.VarChar(120)
+  description   String?                 @db.VarChar(2000)
+  type          ExperienceType          @default(PLANNED)
+  status        ExperienceStatus        @default(DRAFT)
+  meetingPoint  String?                 @db.VarChar(200)
+  destination   String?                 @db.VarChar(200)
+  latitude      Float?
+  longitude     Float?
+  startsAt      DateTime?               @db.Timestamptz(3)
+  endsAt        DateTime?               @db.Timestamptz(3)
+  maxCapacity   Int?
+  joiningMethod JoiningMethod           @default(INSTANT)
+  requirements  String?                 @db.VarChar(500)
+  coverImage    ExperienceMedia?
+  participants  ExperienceParticipant[]
+  savedBy       SavedExperience[]
+  createdAt     DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime                @updatedAt @db.Timestamptz(3)
+  publishedAt   DateTime?               @db.Timestamptz(3)
+
+  @@index([status, startsAt])
+  @@index([status, locationId, startsAt])
+  @@index([status, categoryId, startsAt])
+  @@index([hostId, status, updatedAt])
+  @@index([status, publishedAt])
+  @@index([communityId, status, startsAt])
+  @@schema("public")
+}
+
+model ExperienceMedia {
+  id           String     @id @default(uuid()) @db.Uuid
+  experienceId String     @unique @db.Uuid
+  experience   Experience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  storageKey   String     @unique
+  mimeType     String     @db.VarChar(64)
+  fileSize     Int
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@schema("public")
+}
+
+model ExperienceParticipant {
+  id           String              @id @default(uuid()) @db.Uuid
+  experienceId String              @db.Uuid
+  experience   Experience          @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  userId       String              @db.Uuid
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status       ParticipationStatus
+  message      String?             @db.VarChar(300)
+  requestedAt  DateTime            @default(now()) @db.Timestamptz(3)
+  confirmedAt  DateTime?           @db.Timestamptz(3)
+  decidedAt    DateTime?           @db.Timestamptz(3)
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@unique([experienceId, userId])
+  @@index([experienceId, status, requestedAt])
+  @@index([userId, status, updatedAt])
+  @@schema("public")
+}
+
+model SavedExperience {
+  userId       String     @db.Uuid
+  experienceId String     @db.Uuid
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  experience   Experience @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@id([userId, experienceId])
+  @@index([userId, createdAt])
+  @@index([experienceId])
+  @@schema("public")
+}
+
+model Community {
+  id               String              @id @default(uuid()) @db.Uuid
+  ownerId          String              @db.Uuid
+  owner            User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  categoryId       String              @db.Uuid
+  category         Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  locationId       String              @db.Uuid
+  location         Location            @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  name             String              @db.VarChar(100)
+  slug             String              @unique @db.VarChar(140)
+  description      String              @db.VarChar(1500)
+  guidelines       String?             @db.VarChar(1500)
+  visibility       CommunityVisibility @default(PUBLIC)
+  status           CommunityStatus     @default(ACTIVE)
+  avatarStorageKey String?             @unique
+  avatarMimeType   String?             @db.VarChar(64)
+  avatarFileSize   Int?
+  coverStorageKey  String?             @unique
+  coverMimeType    String?             @db.VarChar(64)
+  coverFileSize    Int?
+  members          CommunityMember[]
+  posts            CommunityPost[]
+  experiences      Experience[]
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([status, visibility, updatedAt])
+  @@index([status, locationId, updatedAt])
+  @@index([status, categoryId, updatedAt])
+  @@index([ownerId, status])
+  @@schema("public")
+}
+
+model CommunityMember {
+  id             String                    @id @default(uuid()) @db.Uuid
+  communityId    String                    @db.Uuid
+  community      Community                 @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  userId         String                    @db.Uuid
+  user           User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           CommunityRole             @default(MEMBER)
+  status         CommunityMembershipStatus @default(ACTIVE)
+  requestMessage String?                   @db.VarChar(300)
+  requestedAt    DateTime                  @default(now()) @db.Timestamptz(3)
+  joinedAt       DateTime?                 @db.Timestamptz(3)
+  decidedAt      DateTime?                 @db.Timestamptz(3)
+  createdAt      DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                  @updatedAt @db.Timestamptz(3)
+
+  @@unique([communityId, userId])
+  @@index([communityId, status, role, joinedAt])
+  @@index([userId, status, updatedAt])
+  @@schema("public")
+}
+
+model CommunityPost {
+  id          String                 @id @default(uuid()) @db.Uuid
+  communityId String                 @db.Uuid
+  community   Community              @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  authorId    String                 @db.Uuid
+  author      User                   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  content     String                 @db.VarChar(2000)
+  type        CommunityPostType      @default(DISCUSSION)
+  isPinned    Boolean                @default(false)
+  media       CommunityPostMedia?
+  likes       CommunityPostLike[]
+  comments    CommunityPostComment[]
+  createdAt   DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime               @updatedAt @db.Timestamptz(3)
+
+  @@index([communityId, isPinned, createdAt])
+  @@index([authorId, createdAt])
+  @@schema("public")
+}
+
+model CommunityPostMedia {
+  id         String        @id @default(uuid()) @db.Uuid
+  postId     String        @unique @db.Uuid
+  post       CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  storageKey String        @unique
+  mimeType   String        @db.VarChar(64)
+  fileSize   Int
+  createdAt  DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@schema("public")
+}
+
+model CommunityPostLike {
+  postId    String        @db.Uuid
+  userId    String        @db.Uuid
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+
+  @@id([postId, userId])
+  @@index([userId, createdAt])
+  @@schema("public")
+}
+
+model CommunityPostComment {
+  id        String        @id @default(uuid()) @db.Uuid
+  postId    String        @db.Uuid
+  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId  String        @db.Uuid
+  author    User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  content   String        @db.VarChar(500)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([postId, createdAt])
+  @@index([authorId])
+  @@schema("public")
 }

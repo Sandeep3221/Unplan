@@ -5,6 +5,8 @@ import { sendError } from "../../lib/api-response.ts";
 const claims = z.object({ sub: z.string().min(1), email: z.email(), emailVerified: z.boolean() });
 export type Identity = z.infer<typeof claims>;
 
+const verifierCache = new Map<string, Promise<(token: string) => Promise<Identity | null>>>();
+
 async function createVerifier(baseUrl: string) {
   const { createRemoteJWKSet, jwtVerify, errors } = await import("jose");
   const issuer = new URL(baseUrl).origin;
@@ -26,16 +28,33 @@ async function createVerifier(baseUrl: string) {
   };
 }
 
+function getVerifier(baseUrl: string) {
+  let cached = verifierCache.get(baseUrl);
+  if (!cached) {
+    cached = createVerifier(baseUrl);
+    verifierCache.set(baseUrl, cached);
+  }
+  return cached;
+}
+
+export async function verifyBearerToken(
+  authorizationHeader: string | undefined,
+  baseUrl: string
+): Promise<Identity | null> {
+  const bearer = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(authorizationHeader ?? "");
+  if (!bearer) return null;
+  const verifier = await getVerifier(baseUrl);
+  return verifier(bearer[1]);
+}
+
 export function authenticate(baseUrl?: string): RequestHandler {
-  let verifier: ReturnType<typeof createVerifier> | undefined;
   return async (req, res, next) => {
     res.set("Cache-Control", "private, no-store");
     const bearer = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(req.get("Authorization") ?? "");
     if (!bearer) return sendError(res, 401, "UNAUTHORIZED", "Sign in to continue.");
     if (!baseUrl) return sendError(res, 503, "AUTH_UNAVAILABLE", "Authentication is unavailable.");
     try {
-      verifier ??= createVerifier(baseUrl);
-      const identity = await (await verifier)(bearer[1]);
+      const identity = await (await getVerifier(baseUrl))(bearer[1]);
       if (!identity) return sendError(res, 401, "UNAUTHORIZED", "Session expired or invalid.");
       if (!identity.emailVerified) return sendError(res, 403, "VERIFY_EMAIL", "Verify your email to continue.");
       res.locals.identity = identity;

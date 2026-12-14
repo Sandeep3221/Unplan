@@ -1,19 +1,32 @@
 # Security
 
-## Session and API boundaries
+## Session and API Boundaries
 
-Next.js proxies the official Neon managed Better Auth SDK through `/api/auth/[...path]`. The provider owns password storage, Google OAuth, verification and recovery. Browser sessions use provider-managed cookies. Protected routes run through the SDK proxy and a server-side session check. The browser retrieves the session JWT on demand and sends it to the configured Express API in an Authorization header. Keep the API URL under the operator's control. Use HTTPS in production.
+Next.js proxies the official Neon managed Better Auth SDK through `/api/auth/[...path]`. The provider owns password storage, Google OAuth, email verification, and recovery. Browser sessions use provider-managed cookies. Protected routes run through the SDK proxy and server-side session checks (`src/app/(member)/layout.tsx`). Client requests retrieve short-lived JWTs on demand via `authClient.token()` and send them to Express as bearer tokens.
 
-Express retrieves signing keys from the configured branch's Auth URL plus `/.well-known/jwks.json`. It accepts EdDSA JWTs, requires expiration and subject, and checks both issuer and audience against the Auth URL origin. Only verified email identities can synchronize a profile. The signed subject uniquely identifies the application user. The database owns the account status and role. Suspended accounts cannot use application endpoints. Offline JWT verification permits an already-issued token to remain valid until expiry after sign-out. [Neon JWT documentation](https://neon.com/docs/auth/guides/plugins/jwt)
+Express retrieves branch signing keys from `<NEON_AUTH_BASE_URL>/.well-known/jwks.json`, accepts `EdDSA` JWTs, requires `exp` and `sub`, and verifies `issuer` and `audience`. Only verified-email active accounts can synchronize a profile, and completed onboarding is enforced before creating or managing experiences.
 
-Profile writes use strict Zod schemas and server-derived ownership. Keep credentials, identifiers from other services, passwords, cookies, JWTs and request bodies out of logs. Private responses use `Cache-Control: private, no-store`. The backend uses Helmet, an explicit origin allowlist, request IDs and a 100 KB JSON body limit.
+## Experience & Participation Privacy
 
-## Configure the existing Neon branch
+- **Draft isolation:** Unpublished drafts return `404` on all public endpoints (`/api/v1/experiences`, `/api/v1/experiences/:slug`, `/api/v1/experiences/:id/cover`) and can only be read through authenticated owner endpoints (`/api/v1/account/experiences/:id` and `/api/v1/account/experiences/:id/cover`).
+- **Private host & meeting fields:** Public discovery, detail, and profile payloads never include host `email`, `neonIdentityId`, `meetingPoint`, private `latitude`/`longitude` coordinates, or participant introduction messages.
+- **Meeting-point authorization:** Exact `meetingPoint` and `latitude`/`longitude` are exposed only to the experience host or authenticated users with `CONFIRMED` participation on `/api/v1/experiences/:id/participation`, `/api/v1/experiences/:id/join` (when immediately confirmed), and `/api/v1/account/participations`. `PENDING`, `REJECTED`, `WITHDRAWN`, and `REMOVED` users never receive private meeting information, and SSR metadata excludes it completely.
+- **Public host profile filtering:** `GET /api/v1/users/:username` returns `404` for suspended or un-onboarded accounts and omits private account fields (`email`, `neonIdentityId`, status), private community memberships, and private community experiences.
+- **Community RBAC & private club isolation:**
+  - Server-side guards enforce strict `OWNER > MODERATOR > MEMBER` hierarchy: only `OWNER` can edit club settings, upload/remove club avatar/cover, archive the club, promote/demote `MODERATOR`/`MEMBER`, or remove a `MODERATOR`; `MODERATOR` can approve/reject `PENDING` requests, publish/pin announcements, delete ordinary member posts/comments, and remove ordinary `MEMBER`s (never `OWNER`); `OWNER` cannot leave without resolving ownership.
+  - For `PRIVATE` communities, non-members and `PENDING`/`LEFT`/`REJECTED`/`REMOVED` users receive only a minimal discovery preview (`guidelines: null`, `owner: null`, `isPreviewOnly: true`) and are blocked (`403 COMMUNITY_MEMBERSHIP_REQUIRED`) from posts, post photos (`/posts/:postId/media`), comments, and member lists.
+  - `PRIVATE` community experiences are hidden (`404` or `403` and omitted from public feeds and host profiles) from anyone who is not an `ACTIVE` member of that community across discovery, slug details, cover streaming, joining, and bookmarking.
 
-1. Select the project and database branch used by this installation. Open **Better Auth**, enable Auth, then copy the Auth URL from **Settings → Better Auth → Project Info**. Set `NEON_AUTH_BASE_URL` in both apps. Keep the database URI separately in `backend/.env` as `DATABASE_URL`. [Next.js setup](https://neon.com/docs/auth/quick-start/nextjs-api-only)
-2. Under **Settings → Better Auth**, enable email sign-up and sign-in, enable **Verify at Sign-up**, and select **Verification code**. Enable Email OTP for the branch and configure email delivery. The same email service delivers password recovery codes. Test delivery to a real mailbox before launching. [Verification settings](https://neon.com/docs/auth/guides/email-verification) · [Email OTP](https://neon.com/docs/auth/guides/plugins/email-otp)
-3. Add the frontend origins under **Auth → Configuration → Domains** for this branch. Include your development origin and the exact production HTTPS origin. Configure `CORS_ORIGINS` in Express with the same browser origins. [Trusted domains](https://neon.com/docs/auth/guides/configure-domains)
-4. Generate a private cookie secret with `openssl rand -base64 32` or a cryptographically secure secret generator. Set it as `NEON_AUTH_COOKIE_SECRET` in the frontend server environment. All frontend instances for the same deployment must use the same value. [Server SDK](https://neon.com/docs/auth/reference/nextjs-server)
-5. For Google, configure the Google provider under the branch's **Settings → Auth → OAuth providers**. For production, create a Google Cloud OAuth web client, configure consent, and register the authorized redirect URI `<NEON_AUTH_BASE_URL>/callback/google`. Save its client ID and secret in Neon. Set `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED=true` before building the frontend. Neon shared Google keys support development testing. [Google OAuth setup](https://neon.com/docs/auth/guides/setup-oauth)
+## Neon Object Storage & Upload Controls
 
-Keep secrets in ignored environment files or a deployment secret store. The public frontend variables are the API address and Google button flag.
+- The Neon Object Storage bucket (`STORAGE_BUCKET=uploads`) remains **private**. Storage credentials (`AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`) live solely in `backend/.env` and are never exposed to the browser or stored in PostgreSQL.
+- Temporary signed URLs are never persisted in the database; Express mediates cover retrieval after enforcing draft vs published authorization.
+- Uploads are restricted to `multipart/form-data` field `cover` <= 5 MB, rate-limited per user, decoded with `sharp` (rejecting non-image bytes, corrupted payloads, and oversized dimensions > 6000px or > 25MP), and re-encoded to strip EXIF, GPS, and XMP metadata.
+- Helmet sets `Cross-Origin-Resource-Policy: cross-origin` so the frontend origin can render public cover images served from the Express origin while keeping `Cache-Control: private, no-store` on authenticated responses.
+
+## Neon Branch Configuration
+
+1. Configure `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` (frontend), and `DATABASE_URL` (backend) from your Neon branch.
+2. Enable email sign-up/sign-in, **Verify at Sign-up** with **Verification code**, and Email OTP.
+3. Configure trusted frontend origins in Neon Auth and matching `CORS_ORIGINS` in `backend/.env`.
+4. Set `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, and `STORAGE_BUCKET=uploads` in `backend/.env` for Neon Object Storage.

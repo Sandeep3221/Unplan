@@ -1,0 +1,131 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { Lock, MapPin, UsersThree } from "@phosphor-icons/react";
+import { InterestIcon } from "@/lib/interests";
+import { resolveApiMediaUrl } from "@/services/experiences";
+import type { CommunitySummary } from "@/types/community";
+
+export function CommunityCard({
+  community,
+  className = "",
+}: {
+  community: CommunitySummary;
+  className?: string;
+}) {
+  const coverUrl = resolveApiMediaUrl(community.coverUrl);
+  const avatarUrl = resolveApiMediaUrl(community.avatarUrl);
+  const href = `/communities/${community.slug}`;
+
+  let membershipLabel: string | null = null;
+  if (community.myMembershipStatus === "ACTIVE") {
+    membershipLabel =
+      community.myRole === "OWNER"
+        ? "Owner"
+        : community.myRole === "MODERATOR"
+          ? "Moderator"
+          : "Member";
+  } else if (community.myMembershipStatus === "PENDING") {
+    membershipLabel = "Pending";
+  }
+
+  return (
+    <article className={`group flex flex-col gap-3 rounded-2xl ${className}`}>
+      <Link
+        href={href}
+        className="block rounded-2xl transition-transform duration-200 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+      >
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[var(--surface-subtle)] ring-1 ring-inset ring-black/5 dark:ring-white/10">
+          {coverUrl ? (
+            <Image
+              unoptimized
+              src={coverUrl}
+              alt={community.name}
+              fill
+              sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+              className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03]"
+            />
+          ) : (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[var(--surface-tint)] text-[var(--ink-muted)]">
+              <InterestIcon name={community.category.name} className="h-8 w-8 text-[var(--accent)]" />
+              <span className="text-xs font-semibold text-[var(--ink-secondary)]">
+                {community.category.name}
+              </span>
+            </div>
+          )}
+        </div>
+      </Link>
+
+      <div className="grid gap-1.5 px-0.5">
+        <div className="flex items-center justify-between gap-2 text-xs font-medium text-[var(--ink-secondary)]">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="inline-flex shrink-0 items-center gap-1 text-[var(--ink-secondary)]">
+              <InterestIcon
+                name={community.category.name}
+                className="h-3.5 w-3.5 text-[var(--accent)]"
+              />
+              <span>{community.category.name}</span>
+            </span>
+            <span aria-hidden="true" className="text-[var(--ink-muted)]">
+              ·
+            </span>
+            <span className="inline-flex items-center gap-1 text-[var(--ink-muted)]">
+              {community.visibility === "PRIVATE" && (
+                <Lock className="h-3 w-3 shrink-0" weight="regular" aria-hidden="true" />
+              )}
+              <span>{community.visibility === "PRIVATE" ? "Private" : "Public"}</span>
+            </span>
+          </div>
+
+          {membershipLabel && (
+            <span
+              className={`shrink-0 text-xs font-semibold ${
+                community.myMembershipStatus === "ACTIVE"
+                  ? "text-[var(--accent)]"
+                  : "text-[var(--ink-muted)]"
+              }`}
+            >
+              {membershipLabel}
+            </span>
+          )}
+        </div>
+
+        <Link
+          href={href}
+          className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
+          <span className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)] text-[var(--ink-muted)] ring-1 ring-[var(--border)]">
+            {avatarUrl ? (
+              <Image unoptimized src={avatarUrl} alt="" fill className="object-cover" />
+            ) : (
+              <UsersThree className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+            )}
+          </span>
+          <h3 className="line-clamp-1 text-[17px] font-bold tracking-[-0.02em] leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]">
+            {community.name}
+          </h3>
+        </Link>
+
+        <p className="line-clamp-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
+          {community.description}
+        </p>
+
+        <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+          <span className="inline-flex items-center gap-1 truncate">
+            <MapPin className="h-3.5 w-3.5 shrink-0" weight="regular" aria-hidden="true" />
+            <span className="truncate">{community.location.name}</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex shrink-0 items-center gap-1">
+            <UsersThree className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+            <span>
+              {community.activeMemberCount}{" "}
+              {community.activeMemberCount === 1 ? "member" : "members"}
+            </span>
+          </span>
+        </div>
+      </div>
+    </article>
+  );
+}

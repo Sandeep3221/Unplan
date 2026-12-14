@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
@@ -46,13 +46,19 @@ test("migration, repeatable seed, identity uniqueness and atomic onboarding", as
   // The embedded database exposes one PostgreSQL session.
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, max: 1 }) });
   try {
-    const sql = await readFile(new URL("../prisma/migrations/20261214000100_application_users/migration.sql", import.meta.url), "utf8");
-    await pg.exec(sql);
+    const migrationsDir = new URL("../prisma/migrations/", import.meta.url);
+    const entries = await readdir(migrationsDir, { withFileTypes: true });
+    const migrationDirs = entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+    for (const dir of migrationDirs) {
+      const sql = await readFile(new URL(`${dir}/migration.sql`, migrationsDir), "utf8");
+      await pg.exec(sql);
+    }
     for (let i = 0; i < 2; i++) {
       await promisify(execFile)(process.execPath, ["prisma/seed.ts"], {env: {...process.env, DATABASE_URL: databaseUrl}});
     }
     assert.equal(await db.location.count(), 5);
     assert.equal(await db.interest.count(), 12);
+    assert.equal(await db.category.count(), 11);
     const identity = { sub: "test-one", email: "one@example.test", emailVerified: true };
     const [first, repeated] = await Promise.all([syncIdentity(db, identity), syncIdentity(db, identity)]);
     assert.equal(repeated.id, first.id);

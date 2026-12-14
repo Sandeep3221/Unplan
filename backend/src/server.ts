@@ -1,16 +1,20 @@
 import { createServer } from "node:http";
 import { pino } from "pino";
 import { createApp } from "./app.ts";
-import { readEnv } from "./config/env.ts";
+import { readEnv, readStorageConfig } from "./config/env.ts";
 import { createPrismaClient } from "./lib/prisma.ts";
+import { createNeonStorage } from "./lib/storage.ts";
 
 const env = readEnv();
 const logger = pino({ level: env.LOG_LEVEL });
 const prisma = env.DATABASE_URL ? createPrismaClient(env.DATABASE_URL) : undefined;
+const storageConfig = readStorageConfig(env);
+const storage = storageConfig ? createNeonStorage(storageConfig) : undefined;
 
 const app = createApp({
   db: prisma,
   authUrl: env.NEON_AUTH_BASE_URL,
+  storage,
   corsOrigins: env.CORS_ORIGINS,
   logger,
   checkDatabase: async () => {
@@ -56,7 +60,7 @@ server.on("error", (error: NodeJS.ErrnoException) => {
 });
 
 server.listen(env.PORT, env.HOST, () => {
-  logger.info({ host: env.HOST, port: env.PORT }, "API listening");
+  logger.info({ host: env.HOST, port: env.PORT, storageEnabled: Boolean(storage) }, "API listening");
 });
 
 process.on("SIGINT", () => shutdown("SIGINT"));
