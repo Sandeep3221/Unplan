@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+.next/
+out/
+dist/
+coverage/
+.vercel/
+frontend/next-env.d.ts
+backend/src/generated/prisma/

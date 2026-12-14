@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { promisify } from "node:util";
+import test from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+import { pino } from "pino";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../src/generated/prisma/client.ts";
+import { createApp } from "../src/app.ts";
+import { onboarding, profileUpdate } from "../src/modules/users/validation.ts";
+import { readProfile, saveProfile, syncIdentity } from "../src/modules/users/users.service.ts";
+
+test("health and private HTTP boundaries without a session", async () => {
+  const app = createApp({ corsOrigins: [], logger: pino({level:"silent"}), checkDatabase: async () => false });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const api = "http://127.0.0.1:" + address.port + "/api/v1";
+    assert.equal((await fetch(api + "/health")).status, 200);
+    assert.equal((await fetch(api + "/ready")).status, 503);
+    for (const authorization of ["", "Bearer invalid"]) {
+      const res = await fetch(api + "/account/me", {headers: { authorization }});
+      assert.equal(res.status, 401);
+      assert.deepEqual(await res.json(), {success: false, error: {code: "UNAUTHORIZED", message: "Sign in to continue."}});
+    }
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
+test("profile inputs reject privileged fields and incomplete onboarding", () => {
+  for (const key of ["role", "status", "neonIdentityId", "onboardingComplete", "email"]) {
+    assert.equal(profileUpdate.safeParse({ bio: "Hello", [key]: "someone else" }).success, false);
+  }
+  assert.equal(onboarding.safeParse({ displayName: "Sam", username: "sam", interestIds: [] }).success, false);
+});
+
+test("migration, repeatable seed, identity uniqueness and atomic onboarding", async () => {
+  const pg = await PGlite.create();
+  const socket = new PGLiteSocketServer({ db: pg, host: "127.0.0.1", port: 0 });
+  await socket.start();
+  const databaseUrl = "postgresql://postgres@" + socket.getServerConn() + "/postgres";
+  // The embedded database exposes one PostgreSQL session.
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, max: 1 }) });
+  try {
+    const sql = await readFile(new URL("../prisma/migrations/20261214000100_application_users/migration.sql", import.meta.url), "utf8");
+    await pg.exec(sql);
+    for (let i = 0; i < 2; i++) {
+      await promisify(execFile)(process.execPath, ["prisma/seed.ts"], {env: {...process.env, DATABASE_URL: databaseUrl}});
+    }
+    assert.equal(await db.location.count(), 5);
+    assert.equal(await db.interest.count(), 12);
+    const identity = { sub: "test-one", email: "one@example.test", emailVerified: true };
+    const [first, repeated] = await Promise.all([syncIdentity(db, identity), syncIdentity(db, identity)]);
+    assert.equal(repeated.id, first.id);
+    assert.equal(await db.user.count(), 1);
+    const second = await syncIdentity(db, { ...identity, sub: "test-two" });
+    const location = await db.location.findFirstOrThrow();
+    const interest = await db.interest.findFirstOrThrow();
+    const fields = onboarding.parse({ displayName: "Hill Walker", username: "Trail_Walker",
+      locationId: location.id, interestIds: [interest.id] });
+    const profile = await saveProfile(db, first.id, fields, true);
+    assert.equal(profile.username, "trail_walker");
+    assert.equal(profile.onboardingComplete, true);
+    assert.equal(profile.interests.length, 1);
+    assert.deepEqual(await readProfile(db, first.id), profile);
+    await assert.rejects(saveProfile(db, second.id, fields, true), { code: "P2002" });
+    const persisted = await pg.query<{ onboardingComplete: boolean }>(
+      'SELECT "onboardingComplete" FROM "User" WHERE id = $1', [second.id]);
+    assert.equal(persisted.rows[0].onboardingComplete, false);
+  } finally { await db.$disconnect(); await socket.stop(); await pg.close(); }
+});
