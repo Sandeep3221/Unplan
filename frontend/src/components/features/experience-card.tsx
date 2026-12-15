@@ -120,7 +120,7 @@ export function LiveExperienceCard({
 
   return (
     <article className={`flex min-w-0 flex-col gap-1 ${className}`}>
-      <Link href={experienceHref} className="group block min-w-0 rounded-xl">
+      <Link href={experienceHref} prefetch={false} className="group block min-w-0 rounded-xl">
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[var(--surface-subtle)] md:rounded-2xl">
           {coverUrl && experience.community?.visibility === "PRIVATE" ? (
             <AuthorizedMediaImage
@@ -164,12 +164,12 @@ export function LiveExperienceCard({
         <div className="grid min-w-0 gap-1 text-xs leading-normal text-[var(--ink-secondary)]">
           <div className="flex min-w-0 items-stretch gap-x-2">
             {hostHref ? (
-              <Link href={hostHref} className="inline-flex min-h-11 min-w-0 items-center rounded-sm py-1.5 font-semibold [overflow-wrap:anywhere] hover:text-[var(--accent)]">
+              <Link href={hostHref} prefetch={false} className="inline-flex min-h-11 min-w-0 items-center rounded-sm py-1.5 font-semibold [overflow-wrap:anywhere] hover:text-[var(--accent)]">
                 {hostName}
               </Link>
             ) : <span className="min-w-0 self-center py-1.5 font-semibold [overflow-wrap:anywhere]">{hostName}</span>}
             {experience.community && (
-              <Link href={`/communities/${experience.community.slug}`}
+              <Link href={`/communities/${experience.community.slug}`} prefetch={false}
                 className="inline-flex min-h-11 min-w-0 items-center gap-1 rounded-sm py-1.5 [overflow-wrap:anywhere] hover:text-[var(--accent)]">
                 {experience.community.visibility === "PRIVATE"
                   ? <Lock className="size-3.5 shrink-0" aria-label="Private club" />

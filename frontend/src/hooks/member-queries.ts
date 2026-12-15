@@ -40,6 +40,13 @@ export const restrictedQuery = {
   meta: { restricted: true },
 } as const;
 
+export const memberListQuery = {
+  gcTime: 60_000,
+  staleTime: 0,
+  refetchOnMount: "always",
+  meta: { restricted: true },
+} as const;
+
 export function useMemberProfile(enabled = true) {
   const identity = useMemberIdentity();
   return useQuery({

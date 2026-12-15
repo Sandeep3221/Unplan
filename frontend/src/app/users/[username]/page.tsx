@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { ArrowLeft, CalendarBlank, MapPin, User, UsersThree } from "@phosphor-icons/react/ssr";
 import { LiveExperienceCard } from "@/components/features/experience-card";
 import { PublicProfileActions } from "@/components/features/public-profile-actions";
@@ -11,7 +12,7 @@ import { apiBaseUrl, resolveApiMediaUrl } from "@/lib/api";
 import { InterestIcon } from "@/lib/interests";
 import type { PublicUserProfile } from "@/types/experience";
 
-async function fetchPublicProfile(username: string): Promise<PublicUserProfile | null> {
+const fetchPublicProfile = cache(async (username: string): Promise<PublicUserProfile | null> => {
   try {
     const response = await fetch(`${apiBaseUrl}/users/${encodeURIComponent(username)}`, {
       cache: "no-store",
@@ -22,7 +23,7 @@ async function fetchPublicProfile(username: string): Promise<PublicUserProfile |
   } catch {
     return null;
   }
-}
+});
 
 export async function generateMetadata({
   params,

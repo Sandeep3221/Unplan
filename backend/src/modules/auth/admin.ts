@@ -60,13 +60,9 @@ export function requirePlatformRole(
       return;
     }
 
-    const synced = await syncIdentity(db, res.locals.identity);
-    const current = await db.user.findUnique({
-      where: { id: synced.id },
-      select: { id: true, role: true, status: true },
-    });
+    const current = await syncIdentity(db, res.locals.identity);
 
-    if (!current || current.status !== "ACTIVE") {
+    if (current.status !== "ACTIVE") {
       sendError(res, 403, "ACCOUNT_INACTIVE", "Account is inactive.");
       return;
     }

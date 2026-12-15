@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
+import { memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import {
   ArrowCounterClockwise,
   ArrowLeft,
@@ -72,7 +72,7 @@ export function NotificationPreferencesView() {
   const identity = useMemberIdentity();
   const queryKey = memberKey(identity, "notification-preferences");
   const preferences = useQuery({
-    ...restrictedQuery, queryKey,
+    ...memberListQuery, queryKey,
     queryFn: ({ signal }) => getNotificationPreferences(signal),
   });
   const data = preferences.data;

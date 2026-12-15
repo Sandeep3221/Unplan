@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import {
   ArrowLeft,
   CheckCircle,
@@ -47,13 +49,30 @@ const RESTRICTION_LABELS: Record<string, string> = {
 };
 
 export function SafetyPortal() {
-  const [state, setState] = useState<"loading" | "error" | "success">("loading");
-  const [error, setError] = useState("");
-  const [reloadTick, setReloadTick] = useState(0);
+  const identity = useMemberIdentity();
+  const safetyQuery = useQuery({
+    ...memberListQuery,
+    queryKey: memberKey(identity, "safety"),
+    queryFn: async () => {
+      const [resData, appealList, reportPage] = await Promise.all([
+        getMyRestrictions(),
+        listMyAppeals(),
+        listMyReports(1, 15).catch(() => ({ items: [] })),
+      ]);
+      return { restrictionsData: resData, appeals: appealList, reports: reportPage.items };
+    },
+  });
 
-  const [restrictionsData, setRestrictionsData] = useState<AccountRestrictionsResponse | null>(null);
-  const [appeals, setAppeals] = useState<ModerationAppealItem[]>([]);
-  const [reports, setReports] = useState<MyReportItem[]>([]);
+  const restrictionsData: AccountRestrictionsResponse | null = safetyQuery.data?.restrictionsData ?? null;
+  const appeals: ModerationAppealItem[] = safetyQuery.data?.appeals ?? [];
+  const reports: MyReportItem[] = safetyQuery.data?.reports ?? [];
+  const state: "loading" | "error" | "success" =
+    safetyQuery.isPending || (safetyQuery.isFetching && !safetyQuery.data)
+      ? "loading"
+      : safetyQuery.isError
+        ? "error"
+        : "success";
+  const error = safetyQuery.error instanceof Error ? safetyQuery.error.message : "";
 
   const [appealingDecisionId, setAppealingDecisionId] = useState<string | null>(null);
   const [appealExplanation, setAppealExplanation] = useState("");
@@ -64,32 +83,6 @@ export function SafetyPortal() {
   const [infoText, setInfoText] = useState("");
   const [infoBusy, setInfoBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([
-      getMyRestrictions(),
-      listMyAppeals(),
-      listMyReports(1, 15).catch(() => ({ items: [] })),
-    ])
-      .then(([resData, appealList, reportPage]) => {
-        if (!active) return;
-        setRestrictionsData(resData);
-        setAppeals(appealList);
-        setReports(reportPage.items);
-        setError("");
-        setState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : "Could not load account safety details.");
-        setState("error");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [reloadTick]);
 
   async function handleSubmitAppeal(event: React.FormEvent) {
     event.preventDefault();
@@ -103,7 +96,7 @@ export function SafetyPortal() {
       });
       setAppealingDecisionId(null);
       setAppealExplanation("");
-      setReloadTick((n) => n + 1);
+      void safetyQuery.refetch();
     } catch (err) {
       setAppealError(err instanceof Error ? err.message : "Could not submit appeal.");
     } finally {
@@ -120,7 +113,7 @@ export function SafetyPortal() {
       await submitAppealAdditionalInfo(infoAppealId, infoText.trim());
       setInfoAppealId(null);
       setInfoText("");
-      setReloadTick((n) => n + 1);
+      void safetyQuery.refetch();
     } catch (err) {
       setAppealError(err instanceof Error ? err.message : "Could not send response.");
     } finally {
@@ -210,8 +203,7 @@ export function SafetyPortal() {
               variant="secondary"
               size="sm"
               onClick={() => {
-                setState("loading");
-                setReloadTick((n) => n + 1);
+                void safetyQuery.refetch();
               }}
             >
               Retry

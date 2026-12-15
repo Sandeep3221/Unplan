@@ -35,6 +35,7 @@ export function CommunityCard({
     <article className={`group flex min-w-0 flex-col gap-2 rounded-xl ${className}`}>
       <Link
         href={href}
+        prefetch={false}
         className="block rounded-2xl transition-transform duration-200 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
       >
         <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-[var(--surface-subtle)]">
@@ -96,6 +97,7 @@ export function CommunityCard({
 
         <Link
           href={href}
+          prefetch={false}
           className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
           <span className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)] text-[var(--ink-muted)] ring-1 ring-[var(--border)]">

@@ -5,6 +5,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Archive,
@@ -114,6 +116,17 @@ function dayKey(isoString: string): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
+interface ThreadCacheEntry {
+  conversation: ConversationMeta;
+  items: MessageItem[];
+  hasMoreOlder: boolean;
+  latestSeq: number;
+}
+
+function isRevokedStatusError(err: unknown): err is MessagingApiError {
+  return err instanceof MessagingApiError && (err.status === 401 || err.status === 403 || err.status === 404);
+}
+
 export function MessagingThread({
   conversationId,
   currentUsername,
@@ -123,12 +136,12 @@ export function MessagingThread({
 }) {
   const router = useRouter();
   const reduce = useReducedMotion();
+  const client = useQueryClient();
+  const identity = useMemberIdentity();
+  const threadKey = useMemo(() => memberKey(identity, "thread", conversationId), [conversationId, identity]);
 
-  const [loadState, setLoadState] = useState<ThreadLoadState>("loading");
-  const [errorMsg, setErrorMsg] = useState("");
-  const [conversation, setConversation] = useState<ConversationMeta | null>(null);
-  const [messages, setMessages] = useState<MessageItem[]>([]);
-  const [hasMoreOlder, setHasMoreOlder] = useState(false);
+  const [revokedMsg, setRevokedMsg] = useState<string | null>(null);
+  const [optimisticMessages, setOptimisticMessages] = useState<MessageItem[]>([]);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
 
@@ -229,43 +242,87 @@ export function MessagingThread({
     []
   );
 
-  const [reloadTick, setReloadTick] = useState(0);
+  const threadQuery = useQuery<ThreadCacheEntry>({
+    ...memberListQuery,
+    queryKey: threadKey,
+    queryFn: async ({ signal }) => {
+      const existing = client.getQueryData<ThreadCacheEntry>(threadKey);
+      if (existing && supportsDelta.current) {
+        let delta = await listMessages(
+          conversationId,
+          {
+            afterSeq: existing.latestSeq,
+            changedSince: existing.conversation.updatedAt,
+            limit: MESSAGE_PAGE_SIZE,
+          },
+          signal
+        );
+        const overflow = delta.hasMoreChanges === true;
+        if (delta.hasMoreChanges === undefined) {
+          supportsDelta.current = false;
+        } else if (!overflow) {
+          return {
+            conversation: delta.conversation,
+            items: delta.items.length ? mergeMessages(existing.items, delta.items, false) : existing.items,
+            hasMoreOlder: existing.hasMoreOlder,
+            latestSeq: delta.latestSeq,
+          };
+        }
+        if (overflow || !supportsDelta.current) {
+          delta = await listMessages(conversationId, { limit: MESSAGE_PAGE_SIZE }, signal);
+          return {
+            conversation: delta.conversation,
+            items: delta.items,
+            hasMoreOlder: delta.hasMoreOlder,
+            latestSeq: delta.latestSeq,
+          };
+        }
+      }
+      const res = await listMessages(conversationId, { limit: MESSAGE_PAGE_SIZE }, signal);
+      return {
+        conversation: res.conversation,
+        items: res.items,
+        hasMoreOlder: res.hasMoreOlder,
+        latestSeq: res.latestSeq,
+      };
+    },
+  });
+
+  const isRevoked = Boolean(revokedMsg) || isRevokedStatusError(threadQuery.error);
+  const loadState: ThreadLoadState = isRevoked
+    ? "revoked"
+    : threadQuery.isPending || (threadQuery.isFetching && !threadQuery.data)
+      ? "loading"
+      : threadQuery.isError
+        ? "error"
+        : "success";
+  const errorMsg = revokedMsg ?? (threadQuery.error instanceof Error ? threadQuery.error.message : "");
+  const conversation = isRevoked ? null : threadQuery.data?.conversation ?? null;
+  const hasMoreOlder = threadQuery.data?.hasMoreOlder ?? false;
+  const messages = useMemo(
+    () => (isRevoked ? [] : mergeMessages(threadQuery.data?.items ?? [], optimisticMessages, false)),
+    [isRevoked, optimisticMessages, threadQuery.data?.items]
+  );
 
   useEffect(() => {
-    const controller = new AbortController();
-    historyController.current = controller;
+    if (isRevokedStatusError(threadQuery.error)) {
+      client.removeQueries({ queryKey: threadKey, exact: true });
+    }
+  }, [client, threadKey, threadQuery.error]);
+
+  useEffect(() => {
     initialScrolledRef.current = false;
     lastReadSentRef.current = 0;
-    syncCursor.current = null;
+  }, [conversationId]);
 
-    listMessages(conversationId, { limit: MESSAGE_PAGE_SIZE }, controller.signal)
-      .then((res) => {
-        if (controller.signal.aborted) return;
-        syncCursor.current = { afterSeq: res.latestSeq, changedSince: res.conversation.updatedAt };
-        setConversation(res.conversation);
-        setMessages(res.items);
-        setHasMoreOlder(res.hasMoreOlder);
-        setLoadState("success");
-        if (document.visibilityState === "visible") {
-          void markReadIfNeeded(res.conversation, res.latestSeq);
-        }
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return;
-        if (
-          err instanceof MessagingApiError &&
-          (err.status === 401 || err.status === 403 || err.status === 404)
-        ) {
-          setErrorMsg(err.message);
-          setLoadState("revoked");
-        } else {
-          setErrorMsg(err instanceof Error ? err.message : "Could not load this conversation.");
-          setLoadState("error");
-        }
-      });
-
-    return () => controller.abort();
-  }, [conversationId, reloadTick, markReadIfNeeded]);
+  useEffect(() => {
+    const data = threadQuery.data;
+    if (!data || isRevoked) return;
+    syncCursor.current = { afterSeq: data.latestSeq, changedSince: data.conversation.updatedAt };
+    if (document.visibilityState === "visible") {
+      void markReadIfNeeded(data.conversation, data.latestSeq);
+    }
+  }, [isRevoked, markReadIfNeeded, threadQuery.data]);
 
   // Scroll to bottom once initial messages render
   useEffect(() => {
@@ -296,9 +353,14 @@ export function MessagingThread({
     const firstSeq = res.items[0]?.seq ?? 0;
     const replaceTail = deltaOverflow || (!supportsDelta.current && cursor.afterSeq > 0 && firstSeq > cursor.afterSeq + 1);
     syncCursor.current = { afterSeq: res.latestSeq, changedSince: res.conversation.updatedAt };
-    setConversation(res.conversation);
-    if (replaceTail) setHasMoreOlder(res.hasMoreOlder);
-    if (replaceTail || res.items.length) setMessages((prev) => mergeMessages(prev, res.items, replaceTail));
+    client.setQueryData<ThreadCacheEntry>(threadKey, (prev) => ({
+      conversation: res.conversation,
+      items: replaceTail || res.items.length
+        ? mergeMessages(prev?.items ?? [], res.items, replaceTail)
+        : prev?.items ?? [],
+      hasMoreOlder: replaceTail ? res.hasMoreOlder : (prev?.hasMoreOlder ?? res.hasMoreOlder),
+      latestSeq: res.latestSeq,
+    }));
     if (replaceTail || res.items.some((item) => item.isDeleted)) {
       setLightboxUrl((url) => replaceTail || res.items.some((item) => item.isDeleted && url?.includes(`/messages/${item.id}/attachments/`)) ? null : url);
     }
@@ -314,7 +376,7 @@ export function MessagingThread({
         }
       });
     }
-  }, [conversationId, markReadIfNeeded]);
+  }, [client, conversationId, markReadIfNeeded, threadKey]);
 
   useEffect(() => {
     if (loadState !== "success") return;
@@ -327,11 +389,10 @@ export function MessagingThread({
       onAccessRevoked: () => {
         controller.abort();
         historyController.current?.abort();
-        setMessages([]);
-        setConversation(null);
+        client.removeQueries({ queryKey: threadKey, exact: true });
+        setOptimisticMessages([]);
         setLightboxUrl(null);
-        setErrorMsg("You no longer have access to this conversation.");
-        setLoadState("revoked");
+        setRevokedMsg("You no longer have access to this conversation.");
         notifyMessagesUpdated();
       },
       fallbackIntervalMs: 5000,
@@ -341,7 +402,7 @@ export function MessagingThread({
       controller.abort();
       unsubscribe();
     };
-  }, [conversationId, loadState, syncLatest]);
+  }, [client, conversationId, loadState, syncLatest, threadKey]);
 
   async function handleLoadOlder() {
     if (loadingOlder || !hasMoreOlder || messages.length === 0) return;
@@ -352,15 +413,20 @@ export function MessagingThread({
     const prevScrollHeight = container?.scrollHeight ?? 0;
 
     setLoadingOlder(true);
-    const signal = historyController.current?.signal;
+    historyController.current?.abort();
+    const controller = new AbortController();
+    historyController.current = controller;
     try {
       const res = await listMessages(conversationId, {
         beforeSeq: oldestServerMsg.seq,
         limit: MESSAGE_PAGE_SIZE,
-      }, signal);
-      if (signal?.aborted) return;
-      setHasMoreOlder(res.hasMoreOlder);
-      setMessages((prev) => mergeMessages(prev, res.items, false));
+      }, controller.signal);
+      if (controller.signal.aborted) return;
+      client.setQueryData<ThreadCacheEntry>(threadKey, (prev) => prev && {
+        ...prev,
+        hasMoreOlder: res.hasMoreOlder,
+        items: mergeMessages(prev.items, res.items, false),
+      });
 
       requestAnimationFrame(() => {
         if (container) {
@@ -463,7 +529,7 @@ export function MessagingThread({
       localAttachmentPreviews: localPreviews,
     };
 
-    setMessages((prev) => {
+    setOptimisticMessages((prev) => {
       const withoutPrevFailed = prev.filter((m) => m.clientMutationId !== payload.clientMutationId);
       return [...withoutPrevFailed, optimisticMsg];
     });
@@ -481,18 +547,20 @@ export function MessagingThread({
         delete next[payload.clientMutationId];
         return next;
       });
-      setMessages((prev) => {
-        const filtered = prev.filter(
-          (m) => m.clientMutationId !== payload.clientMutationId && m.id !== saved.id
-        );
-        return mergeMessages(filtered, [saved], false);
-      });
-      setConversation((prev) =>
+      setOptimisticMessages((prev) =>
+        prev.filter((m) => m.clientMutationId !== payload.clientMutationId && m.id !== saved.id)
+      );
+      client.setQueryData<ThreadCacheEntry>(threadKey, (prev) =>
         prev
           ? {
               ...prev,
-              lastMessageSeq: Math.max(prev.lastMessageSeq, saved.seq),
-              myLastReadSeq: Math.max(prev.myLastReadSeq, saved.seq),
+              items: mergeMessages(prev.items, [saved], false),
+              latestSeq: Math.max(prev.latestSeq, saved.seq),
+              conversation: {
+                ...prev.conversation,
+                lastMessageSeq: Math.max(prev.conversation.lastMessageSeq, saved.seq),
+                myLastReadSeq: Math.max(prev.conversation.myLastReadSeq, saved.seq),
+              },
             }
           : prev
       );
@@ -500,13 +568,13 @@ export function MessagingThread({
       notifyMessagesUpdated();
     } catch (err) {
       if (err instanceof MessagingApiError && (err.status === 403 || err.status === 404)) {
-        setMessages((prev) => prev.filter((m) => m.clientMutationId !== payload.clientMutationId));
-        setErrorMsg(err.message);
-        setLoadState("revoked");
+        setOptimisticMessages((prev) => prev.filter((m) => m.clientMutationId !== payload.clientMutationId));
+        client.removeQueries({ queryKey: threadKey, exact: true });
+        setRevokedMsg(err.message);
         return;
       }
       setFailedPayloads((prev) => ({ ...prev, [payload.clientMutationId]: payload }));
-      setMessages((prev) =>
+      setOptimisticMessages((prev) =>
         prev.map((m) =>
           m.clientMutationId === payload.clientMutationId
             ? { ...m, optimisticStatus: "failed" }
@@ -531,7 +599,9 @@ export function MessagingThread({
       setSendingEdit(true);
       try {
         const updated = await editMessage(conversationId, editingTarget.id, trimmed);
-        setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+        client.setQueryData<ThreadCacheEntry>(threadKey, (prev) =>
+          prev ? { ...prev, items: prev.items.map((m) => (m.id === updated.id ? updated : m)) } : prev
+        );
         setEditingTarget(null);
         setDraft("");
       } catch (err) {
@@ -585,7 +655,7 @@ export function MessagingThread({
       delete next[msg.clientMutationId];
       return next;
     });
-    setMessages((prev) => prev.filter((m) => m.clientMutationId !== msg.clientMutationId));
+    setOptimisticMessages((prev) => prev.filter((m) => m.clientMutationId !== msg.clientMutationId));
   }
 
   async function handleAcceptOrDecline(decision: "accept" | "decline") {
@@ -595,10 +665,13 @@ export function MessagingThread({
     try {
       if (decision === "accept") {
         const updated = await acceptDirectRequest(conversation.id);
-        setConversation(updated);
+        client.setQueryData<ThreadCacheEntry>(threadKey, (prev) =>
+          prev ? { ...prev, conversation: updated } : prev
+        );
         notifyMessagesUpdated();
       } else {
         await declineDirectRequest(conversation.id);
+        client.removeQueries({ queryKey: threadKey, exact: true });
         notifyMessagesUpdated();
         router.push("/messages");
       }
@@ -614,7 +687,9 @@ export function MessagingThread({
     setDeleteBusy(true);
     try {
       const tombstoned = await deleteMessage(conversationId, deleteTarget.id);
-      setMessages((prev) => prev.map((m) => (m.id === tombstoned.id ? tombstoned : m)));
+      client.setQueryData<ThreadCacheEntry>(threadKey, (prev) =>
+        prev ? { ...prev, items: prev.items.map((m) => (m.id === tombstoned.id ? tombstoned : m)) } : prev
+      );
       setDeleteTarget(null);
       notifyMessagesUpdated();
     } catch (err) {
@@ -633,8 +708,8 @@ export function MessagingThread({
         conversation.id,
         pref === "muted" ? { muted: !conversation.muted } : { archived: !conversation.archived }
       );
-      setConversation((prev) =>
-        prev ? { ...prev, muted: res.muted, archived: res.archived } : prev
+      client.setQueryData<ThreadCacheEntry>(threadKey, (prev) =>
+        prev ? { ...prev, conversation: { ...prev.conversation, muted: res.muted, archived: res.archived } } : prev
       );
       notifyMessagesUpdated();
       if (pref === "archived" && res.archived) {
@@ -729,9 +804,8 @@ export function MessagingThread({
               variant="primary"
               size="sm"
               onClick={() => {
-                setLoadState("loading");
-                setErrorMsg("");
-                setReloadTick((n) => n + 1);
+                setRevokedMsg(null);
+                void threadQuery.refetch();
               }}
             >
               <ArrowCounterClockwise className="h-4 w-4" weight="bold" aria-hidden="true" />

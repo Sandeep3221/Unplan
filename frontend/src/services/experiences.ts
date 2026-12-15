@@ -254,12 +254,13 @@ export function listSavedExperiences(page = 1, signal?: AbortSignal): Promise<Sa
 
 export function listExperienceParticipants(
   id: string,
-  status?: ParticipationStatus
+  status?: ParticipationStatus,
+  signal?: AbortSignal,
 ): Promise<ParticipantsListResponse> {
   const query = status ? `?status=${encodeURIComponent(status)}` : "";
   return requestJson<ParticipantsListResponse>(
     `/experiences/${encodeURIComponent(id)}/participants${query}`,
-    {},
+    { signal },
     "required"
   );
 }

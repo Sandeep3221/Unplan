@@ -4,6 +4,8 @@ import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowCounterClockwise,
@@ -42,40 +44,32 @@ export function HostParticipantsSheet({
   onChanged?: () => void;
 }) {
   const shouldReduceMotion = useReducedMotion();
+  const client = useQueryClient();
+  const identity = useMemberIdentity();
 
   const [tab, setTab] = useState<SheetTab>(
     experience?.joiningMethod === "APPROVAL_REQUIRED" ? "PENDING" : "CONFIRMED",
   );
   const [mountNowMs] = useState(() => Date.now());
-  const [loadState, setLoadState] = useState<LoadState>("loading");
-  const [data, setData] = useState<ParticipantsListResponse | null>(null);
-  const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
-  const [reloadTick, setReloadTick] = useState(0);
 
-  useEffect(() => {
-    if (!experience) return;
-    let active = true;
-    listExperienceParticipants(experience.id, tab)
-      .then((res) => {
-        if (!active) return;
-        setData(res);
-        setError("");
-        setLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setData(null);
-        setError(err instanceof Error ? err.message : "Could not load participants.");
-        setLoadState("error");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [experience, tab, reloadTick]);
+  const queryKey = memberKey(identity, "experience-participants", experience?.id ?? "", tab);
+  const participantsQuery = useQuery<ParticipantsListResponse>({
+    ...memberListQuery,
+    queryKey,
+    queryFn: ({ signal }) => listExperienceParticipants(experience!.id, tab, signal),
+    enabled: Boolean(experience),
+  });
+  const data = participantsQuery.data ?? null;
+  const error = participantsQuery.error instanceof Error ? participantsQuery.error.message : "";
+  const loadState: LoadState =
+    participantsQuery.isPending || (participantsQuery.isFetching && !data)
+      ? "loading"
+      : participantsQuery.isError
+        ? "error"
+        : "success";
 
   useEffect(() => {
     if (!experience) return;
@@ -106,7 +100,6 @@ export function HostParticipantsSheet({
     if (nextTab === tab) return;
     setConfirmRemoveId(null);
     setActionError("");
-    setLoadState("loading");
     setTab(nextTab);
   }
 
@@ -126,8 +119,7 @@ export function HostParticipantsSheet({
         await removeParticipant(exp.id, participant.id);
         setConfirmRemoveId(null);
       }
-      setLoadState("loading");
-      setReloadTick((n) => n + 1);
+      await client.invalidateQueries({ queryKey: memberKey(identity, "experience-participants", exp.id) });
       onChanged?.();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not update participant.");
@@ -258,9 +250,7 @@ export function HostParticipantsSheet({
                   variant="secondary"
                   size="sm"
                   onClick={() => {
-                    setError("");
-                    setLoadState("loading");
-                    setReloadTick((n) => n + 1);
+                    void participantsQuery.refetch();
                   }}
                 >
                   <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />

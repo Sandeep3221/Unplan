@@ -544,12 +544,67 @@ export async function respondToDirectRequest(
   });
 }
 
-async function resolveAccessibleMemberConversations(
+async function countPendingIncomingDirectRequests(
   db: PrismaClient,
   userId: string
+): Promise<number> {
+  const pendingRows = await db.conversationMember.findMany({
+    where: {
+      userId,
+      archived: false,
+      conversation: {
+        type: "DIRECT",
+        directRequestStatus: "PENDING",
+        createdById: { not: userId },
+      },
+    },
+    select: {
+      conversation: {
+        select: {
+          members: { select: { userId: true } },
+        },
+      },
+    },
+  });
+  if (pendingRows.length === 0) return 0;
+
+  const blocks = await db.userBlock.findMany({
+    where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+    select: { blockerId: true, blockedId: true },
+  });
+  const blockedUserIds = new Set(
+    blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId))
+  );
+  return pendingRows.filter((row) => {
+    const other = row.conversation.members.find((m) => m.userId !== userId);
+    return !other || !blockedUserIds.has(other.userId);
+  }).length;
+}
+
+async function resolveAccessibleMemberConversations(
+  db: PrismaClient,
+  userId: string,
+  filter: ConversationsListQuery["filter"] = "all"
 ) {
+  const conversationFilter: Prisma.ConversationWhereInput =
+    filter === "requests"
+      ? { type: "DIRECT", directRequestStatus: "PENDING" }
+      : filter === "direct"
+        ? { type: "DIRECT", directRequestStatus: { not: "DECLINED" } }
+        : filter === "experiences"
+          ? { type: "EXPERIENCE" }
+          : filter === "communities"
+            ? { type: "COMMUNITY" }
+            : filter === "all"
+              ? { OR: [{ type: { not: "DIRECT" } }, { directRequestStatus: { not: "DECLINED" } }] }
+              : {};
+
   const memberships = await db.conversationMember.findMany({
-    where: { userId },
+    where: {
+      userId,
+      archived: filter === "archived",
+      ...(Object.keys(conversationFilter).length > 0 ? { conversation: conversationFilter } : {}),
+    },
     include: {
       conversation: {
         include: conversationAccessInclude,
@@ -682,14 +737,26 @@ export async function listMyConversations(
   userId: string,
   query: ConversationsListQuery
 ) {
-  const valid = await resolveAccessibleMemberConversations(db, userId);
+  const needsSeparatePendingCount =
+    query.filter === "archived" ||
+    query.filter === "experiences" ||
+    query.filter === "communities";
 
-  const pendingRequestCount = valid.filter(
-    ({ evaluation }) =>
-      evaluation.conversation.type === "DIRECT" &&
-      evaluation.conversation.directRequestStatus === "PENDING" &&
-      evaluation.conversation.createdById !== userId
-  ).length;
+  const [valid, separatePendingCount] = await Promise.all([
+    resolveAccessibleMemberConversations(db, userId, query.filter),
+    needsSeparatePendingCount
+      ? countPendingIncomingDirectRequests(db, userId)
+      : Promise.resolve(0),
+  ]);
+
+  const pendingRequestCount = needsSeparatePendingCount
+    ? separatePendingCount
+    : valid.filter(
+        ({ evaluation }) =>
+          evaluation.conversation.type === "DIRECT" &&
+          evaluation.conversation.directRequestStatus === "PENDING" &&
+          evaluation.conversation.createdById !== userId
+      ).length;
 
   const filteredByTab = valid.filter(({ membership, evaluation }) => {
     const c = evaluation.conversation;

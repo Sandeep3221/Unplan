@@ -1,15 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { memberKey, useMemberIdentity } from "@/hooks/member-queries";
 import { MagnifyingGlass, WarningCircle } from "@phosphor-icons/react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { listAdminReports } from "@/services/admin";
-import type { AdminReportListItem, PaginationMeta, ReportPriority } from "@/types/admin";
+import type { ReportPriority } from "@/types/admin";
 import type { ReportStatus, ReportTargetType } from "@/types/safety";
 
 export function AdminReportsPage() {
+  const identity = useMemberIdentity();
   const [status, setStatus] = useState<ReportStatus | "">("");
   const [targetType, setTargetType] = useState<ReportTargetType | "">("");
   const [priority, setPriority] = useState<ReportPriority | "">("");
@@ -18,39 +21,33 @@ export function AdminReportsPage() {
   const [appliedQ, setAppliedQ] = useState("");
   const [page, setPage] = useState(1);
 
-  const [state, setState] = useState<"loading" | "error" | "success">("loading");
-  const [error, setError] = useState("");
-  const [items, setItems] = useState<AdminReportListItem[]>([]);
-  const [pagination, setPagination] = useState<PaginationMeta | null>(null);
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    listAdminReports({
-      page,
-      limit: 20,
-      status,
-      targetType,
-      priority,
-      assignedToMe: assignedToMe || undefined,
-      q: appliedQ || undefined,
-    })
-      .then((res) => {
-        if (!active) return;
-        setItems(res.items);
-        setPagination(res.pagination);
-        setError("");
-        setState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : "Could not load reports.");
-        setState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [page, status, targetType, priority, assignedToMe, appliedQ, tick]);
+  const reportsQuery = useQuery({
+    queryKey: memberKey(identity, "admin", "reports", { page, status, targetType, priority, assignedToMe, appliedQ }),
+    queryFn: () =>
+      listAdminReports({
+        page,
+        limit: 20,
+        status,
+        targetType,
+        priority,
+        assignedToMe: assignedToMe || undefined,
+        q: appliedQ || undefined,
+      }),
+    staleTime: 0,
+    gcTime: 30_000,
+    refetchOnMount: "always",
+    placeholderData: keepPreviousData,
+    meta: { restricted: true },
+  });
+  const items = reportsQuery.data?.items ?? [];
+  const pagination = reportsQuery.data?.pagination ?? null;
+  const error = reportsQuery.error instanceof Error ? reportsQuery.error.message : "";
+  const state: "loading" | "error" | "success" =
+    reportsQuery.isPending || (reportsQuery.isFetching && !reportsQuery.data)
+      ? "loading"
+      : reportsQuery.isError
+        ? "error"
+        : "success";
 
   return (
     <AdminShell title="Moderation Report Queue">
@@ -58,7 +55,6 @@ export function AdminReportsPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            setState("loading");
             setPage(1);
             setAppliedQ(q.trim());
           }}
@@ -82,7 +78,6 @@ export function AdminReportsPage() {
             aria-label="Filter by status"
             value={status}
             onChange={(e) => {
-              setState("loading");
               setPage(1);
               setStatus(e.target.value as ReportStatus | "");
             }}
@@ -98,7 +93,6 @@ export function AdminReportsPage() {
             aria-label="Filter by target type"
             value={targetType}
             onChange={(e) => {
-              setState("loading");
               setPage(1);
               setTargetType(e.target.value as ReportTargetType | "");
             }}
@@ -116,7 +110,6 @@ export function AdminReportsPage() {
             aria-label="Filter by priority"
             value={priority}
             onChange={(e) => {
-              setState("loading");
               setPage(1);
               setPriority(e.target.value as ReportPriority | "");
             }}
@@ -133,7 +126,6 @@ export function AdminReportsPage() {
               type="checkbox"
               checked={assignedToMe}
               onChange={(e) => {
-                setState("loading");
                 setPage(1);
                 setAssignedToMe(e.target.checked);
               }}
@@ -161,8 +153,7 @@ export function AdminReportsPage() {
               variant="secondary"
               size="sm"
               onClick={() => {
-                setState("loading");
-                setTick((n) => n + 1);
+                void reportsQuery.refetch();
               }}
             >
               Retry
@@ -258,7 +249,6 @@ export function AdminReportsPage() {
                 size="sm"
                 disabled={pagination.page <= 1}
                 onClick={() => {
-                  setState("loading");
                   setPage((p) => Math.max(1, p - 1));
                 }}
               >
@@ -270,7 +260,6 @@ export function AdminReportsPage() {
                 size="sm"
                 disabled={!pagination.hasMore}
                 onClick={() => {
-                  setState("loading");
                   setPage((p) => p + 1);
                 }}
               >

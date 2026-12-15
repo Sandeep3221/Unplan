@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { ExperienceDetailContent } from "@/components/features/experience-detail-content";
 import { PublicNav } from "@/components/features/landing/public-nav";
 import { Brand } from "@/components/layout/brand";
 import { apiBaseUrl, resolveApiMediaUrl } from "@/lib/api";
 import type { PublicExperience } from "@/types/experience";
 
-async function fetchPublicExperience(slug: string): Promise<PublicExperience | null> {
+const fetchPublicExperience = cache(async (slug: string): Promise<PublicExperience | null> => {
   try {
     const response = await fetch(`${apiBaseUrl}/experiences/${encodeURIComponent(slug)}`, {
       cache: "no-store",
@@ -17,7 +18,7 @@ async function fetchPublicExperience(slug: string): Promise<PublicExperience | n
   } catch {
     return null;
   }
-}
+});
 
 export async function generateMetadata({
   params,

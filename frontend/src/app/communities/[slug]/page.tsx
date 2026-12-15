@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { CommunityDetailClient } from "@/components/features/community-detail-client";
 import { PublicNav } from "@/components/features/landing/public-nav";
 import { Brand } from "@/components/layout/brand";
 import { apiBaseUrl, resolveApiMediaUrl } from "@/lib/api";
 import type { CommunityDetail } from "@/types/community";
 
-async function fetchPublicCommunity(slug: string): Promise<CommunityDetail | null> {
+const fetchPublicCommunity = cache(async (slug: string): Promise<CommunityDetail | null> => {
   try {
     const response = await fetch(`${apiBaseUrl}/communities/${encodeURIComponent(slug)}`, {
       cache: "no-store",
@@ -17,7 +18,7 @@ async function fetchPublicCommunity(slug: string): Promise<CommunityDetail | nul
   } catch {
     return null;
   }
-}
+});
 
 export async function generateMetadata({
   params,

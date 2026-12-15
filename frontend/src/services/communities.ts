@@ -154,11 +154,12 @@ export function leaveCommunity(id: string): Promise<{ id: string; status: string
 export function listCommunityMembers(
   id: string,
   status: CommunityMembershipStatus = "ACTIVE",
-  page = 1
+  page = 1,
+  signal?: AbortSignal,
 ): Promise<CommunityMembersResponse> {
   return requestJson<CommunityMembersResponse>(
     `/communities/${encodeURIComponent(id)}/members?status=${encodeURIComponent(status)}&page=${page}&limit=24`,
-    {},
+    { signal },
     "optional"
   );
 }
@@ -202,11 +203,12 @@ export function updateCommunityMemberRole(
 export function listCommunityPosts(
   id: string,
   page = 1,
-  includeAuth = false
+  includeAuth = false,
+  signal?: AbortSignal,
 ): Promise<CommunityFeedResponse> {
   return requestJson<CommunityFeedResponse>(
     `/communities/${encodeURIComponent(id)}/posts?page=${page}&limit=15`,
-    {},
+    { signal },
     includeAuth ? "optional" : "none"
   );
 }

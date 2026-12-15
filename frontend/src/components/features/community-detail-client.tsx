@@ -6,6 +6,8 @@ import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { memberKey, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Archive,
@@ -59,10 +61,10 @@ import {
 import { openCommunityConversation } from "@/services/messaging";
 import type {
   CommunityDetail,
-  CommunityMemberItem,
+  CommunityMembersResponse,
   CommunityVisibility,
 } from "@/types/community";
-import type { CategoryOption, LocationOption, PublicExperience } from "@/types/experience";
+import type { CategoryOption, ExperienceListResponse, LocationOption, PublicExperience } from "@/types/experience";
 
 type TabId = "feed" | "experiences" | "members" | "about";
 type LoadState = "loading" | "error" | "success";
@@ -76,11 +78,33 @@ export function CommunityDetailClient({
 }) {
   const reduce = useReducedMotion();
   const router = useRouter();
+  const client = useQueryClient();
+  const identity = useMemberIdentity();
 
-  const [community, setCommunity] = useState<CommunityDetail>(initialCommunity);
+  const detailKey = memberKey(identity, "community-detail", slug);
+  const isInitialPrivate = initialCommunity.visibility === "PRIVATE";
+  const authDetailQuery = useQuery({
+    queryKey: detailKey,
+    queryFn: async ({ signal }) => {
+      const token = await tryGetBearerToken();
+      if (!token) return { signedIn: false, community: null as CommunityDetail | null };
+      const fresh = await getCommunityBySlug(slug, true, signal);
+      return { signedIn: true, community: fresh };
+    },
+    staleTime: isInitialPrivate ? 0 : 15_000,
+    gcTime: isInitialPrivate ? 30_000 : 120_000,
+    refetchOnMount: "always",
+    meta: { restricted: isInitialPrivate },
+  });
+
+  const community =
+    isInitialPrivate && authDetailQuery.isError
+      ? initialCommunity
+      : authDetailQuery.data?.community ?? initialCommunity;
+  const signedIn = Boolean(authDetailQuery.data?.signedIn);
+  const authResolved = !authDetailQuery.isPending;
+
   const [chatBusy, setChatBusy] = useState(false);
-  const [signedIn, setSignedIn] = useState(false);
-  const [authResolved, setAuthResolved] = useState(false);
   const [tab, setTab] = useState<TabId>("feed");
 
   // Join / Leave sheets
@@ -92,149 +116,80 @@ export function CommunityDetailClient({
   const [actionError, setActionError] = useState("");
 
   // Experiences tab
-  const [expItems, setExpItems] = useState<PublicExperience[]>([]);
-  const [expState, setExpState] = useState<LoadState>("loading");
-  const [expError, setExpError] = useState("");
-  const [expTick, setExpTick] = useState(0);
+  const expKey = memberKey(identity, "community-experiences", community.id);
+  const experiencesQuery = useQuery<ExperienceListResponse>({
+    queryKey: expKey,
+    queryFn: ({ signal }) =>
+      listPublicExperiences({ communityId: community.id, timeframe: "upcoming", limit: 24 }, true, signal),
+    enabled: tab === "experiences" && !community.isPreviewOnly,
+    staleTime: community.visibility === "PRIVATE" ? 0 : 20_000,
+    gcTime: 60_000,
+    refetchOnMount: "always",
+    meta: { restricted: community.visibility === "PRIVATE" },
+  });
+  const expItems = experiencesQuery.data?.items ?? [];
+  const expError = experiencesQuery.error instanceof Error ? experiencesQuery.error.message : "";
+  const expState: LoadState =
+    experiencesQuery.isPending || (experiencesQuery.isFetching && !experiencesQuery.data)
+      ? "loading"
+      : experiencesQuery.isError
+        ? "error"
+        : "success";
   const [savingExpIds, setSavingExpIds] = useState<Record<string, boolean>>({});
 
   // Members tab
   const [membersView, setMembersView] = useState<"ACTIVE" | "PENDING">("ACTIVE");
-  const [members, setMembers] = useState<CommunityMemberItem[]>([]);
-  const [membersState, setMembersState] = useState<LoadState>("loading");
-  const [membersError, setMembersError] = useState("");
+  const membersKey = memberKey(identity, "community-members", community.id, membersView);
+  const membersQuery = useQuery<CommunityMembersResponse>({
+    queryKey: membersKey,
+    queryFn: ({ signal }) => listCommunityMembers(community.id, membersView, 1, signal),
+    enabled: tab === "members" && !community.isPreviewOnly,
+    staleTime: community.visibility === "PRIVATE" ? 0 : 20_000,
+    gcTime: 60_000,
+    refetchOnMount: "always",
+    meta: { restricted: community.visibility === "PRIVATE" },
+  });
+  const members = membersQuery.data?.items ?? [];
+  const membersError = membersQuery.error instanceof Error ? membersQuery.error.message : "";
+  const membersState: LoadState =
+    membersQuery.isPending || (membersQuery.isFetching && !membersQuery.data)
+      ? "loading"
+      : membersQuery.isError
+        ? "error"
+        : "success";
   const [memberBusyId, setMemberBusyId] = useState<string | null>(null);
-  const [membersTick, setMembersTick] = useState(0);
 
   // Settings (About tab, owner only)
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [locations, setLocations] = useState<LocationOption[]>([]);
   const [editingSettings, setEditingSettings] = useState(false);
-  const [editName, setEditName] = useState(initialCommunity.name);
-  const [editDesc, setEditDesc] = useState(initialCommunity.description);
-  const [editGuidelines, setEditGuidelines] = useState(initialCommunity.guidelines ?? "");
-  const [editCategoryId, setEditCategoryId] = useState(initialCommunity.category.id);
-  const [editLocationId, setEditLocationId] = useState(initialCommunity.location.id);
+  const [editName, setEditName] = useState(community.name);
+  const [editDesc, setEditDesc] = useState(community.description);
+  const [editGuidelines, setEditGuidelines] = useState(community.guidelines ?? "");
+  const [editCategoryId, setEditCategoryId] = useState(community.category.id);
+  const [editLocationId, setEditLocationId] = useState(community.location.id);
   const [editVisibility, setEditVisibility] = useState<CommunityVisibility>(
-    initialCommunity.visibility
+    community.visibility
   );
   const [settingsBusy, setSettingsBusy] = useState(false);
 
-  // Hydrate authenticated view on mount
   useEffect(() => {
-    let pending: AbortController | undefined;
-    function discardPrivateState() {
-      setCommunity(initialCommunity);
-      setExpItems([]);
-      setMembers([]);
-      setExpState("loading");
-      setMembersState("loading");
-      setEditingSettings(false);
-    }
-
-    function revalidate(initial: boolean) {
-      pending?.abort();
-      pending = new AbortController();
-      const { signal } = pending;
-      void tryGetBearerToken()
-        .then((token) => {
-          if (signal.aborted) return null;
-          if (!token) {
-            setSignedIn(false);
-            setAuthResolved(true);
-            discardPrivateState();
-            return null;
-          }
-          setSignedIn(true);
-          return getCommunityBySlug(slug, true, signal);
-        })
-        .then((fresh) => {
-          if (signal.aborted || !fresh) return;
-          setCommunity(fresh);
-          if (fresh.isPreviewOnly) {
-            setExpItems([]);
-            setMembers([]);
-            setExpState("loading");
-            setMembersState("loading");
-            setEditingSettings(false);
-          }
-          if (initial) {
-            setEditName(fresh.name);
-            setEditDesc(fresh.description);
-            setEditGuidelines(fresh.guidelines ?? "");
-            setEditCategoryId(fresh.category.id);
-            setEditLocationId(fresh.location.id);
-            setEditVisibility(fresh.visibility);
-          }
-          setAuthResolved(true);
-        })
-        .catch(() => {
-          if (signal.aborted) return;
-          if (initialCommunity.visibility === "PRIVATE") discardPrivateState();
-          setAuthResolved(true);
-        });
-    }
-
     function onVisibility() {
-      if (initialCommunity.visibility === "PRIVATE" && document.visibilityState === "visible") revalidate(false);
+      if (isInitialPrivate && document.visibilityState === "visible") {
+        void authDetailQuery.refetch();
+      }
     }
     function onSessionChange() {
-      discardPrivateState();
-      revalidate(true);
+      setEditingSettings(false);
+      void authDetailQuery.refetch();
     }
-    revalidate(true);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener(AUTH_SESSION_CHANGED, onSessionChange);
     return () => {
-      pending?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener(AUTH_SESSION_CHANGED, onSessionChange);
     };
-  }, [initialCommunity, slug]);
-
-  // Fetch experiences when tab === "experiences"
-  useEffect(() => {
-    if (tab !== "experiences" || community.isPreviewOnly) return;
-    let active = true;
-    listPublicExperiences({ communityId: community.id, timeframe: "upcoming", limit: 24 }, true)
-      .then((res) => {
-        if (!active) return;
-        setExpItems(res.items);
-        setExpError("");
-        setExpState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setExpItems([]);
-        setExpError(err instanceof Error ? err.message : "Could not load community experiences.");
-        setExpState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [tab, community.id, community.isPreviewOnly, expTick]);
-
-  // Fetch members when tab === "members"
-  useEffect(() => {
-    if (tab !== "members" || community.isPreviewOnly) return;
-    let active = true;
-    listCommunityMembers(community.id, membersView, 1)
-      .then((res) => {
-        if (!active) return;
-        setMembers(res.items);
-        setMembersError("");
-        setMembersState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setMembers([]);
-        setMembersError(err instanceof Error ? err.message : "Could not load members.");
-        setMembersState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [tab, community.id, community.isPreviewOnly, membersView, membersTick]);
+  }, [authDetailQuery, isInitialPrivate]);
 
   // Fetch categories/locations if owner opens settings
   useEffect(() => {
@@ -252,9 +207,13 @@ export function CommunityDetailClient({
   const avatarUrl = resolveApiMediaUrl(community.avatarUrl);
   const isArchived = community.status === "ARCHIVED";
 
+  function setCommunityCache(updated: CommunityDetail) {
+    client.setQueryData(detailKey, { signedIn: true, community: updated });
+  }
+
   async function refreshCommunity() {
     const fresh = await getCommunityBySlug(slug, signedIn);
-    setCommunity(fresh);
+    client.setQueryData(detailKey, { signedIn, community: fresh });
   }
 
   async function handleJoinAction() {
@@ -271,7 +230,7 @@ export function CommunityDetailClient({
         community.id,
         community.visibility === "PRIVATE" ? requestMessage.trim() || null : null
       );
-      setCommunity(res.community);
+      setCommunityCache(res.community);
       setRequestMessage("");
       setRequestSheetOpen(false);
     } catch (err) {
@@ -312,7 +271,7 @@ export function CommunityDetailClient({
         locationId: editLocationId,
         visibility: editVisibility,
       });
-      setCommunity(updated);
+      setCommunityCache(updated);
       setEditingSettings(false);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not save settings.");
@@ -327,7 +286,7 @@ export function CommunityDetailClient({
     setActionError("");
     try {
       const updated = await uploadCommunityImage(community.id, kind, file);
-      setCommunity(updated);
+      setCommunityCache(updated);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to upload image.");
     } finally {
@@ -341,7 +300,7 @@ export function CommunityDetailClient({
     setActionError("");
     try {
       const updated = await archiveCommunity(community.id);
-      setCommunity(updated);
+      setCommunityCache(updated);
       setArchiveConfirmOpen(false);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not archive community.");
@@ -365,8 +324,7 @@ export function CommunityDetailClient({
       else if (action === "promote") await updateCommunityMemberRole(community.id, memberId, "MODERATOR");
       else await updateCommunityMemberRole(community.id, memberId, "MEMBER");
 
-      setMembersState("loading");
-      setMembersTick((n) => n + 1);
+      void membersQuery.refetch();
       await refreshCommunity();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Action failed.");
@@ -379,12 +337,16 @@ export function CommunityDetailClient({
     if (savingExpIds[exp.id]) return;
     const nextSaved = !exp.isSaved;
     setSavingExpIds((prev) => ({ ...prev, [exp.id]: true }));
-    setExpItems((prev) => prev.map((e) => (e.id === exp.id ? { ...e, isSaved: nextSaved } : e)));
+    client.setQueryData<ExperienceListResponse>(expKey, (data) =>
+      data && { ...data, items: data.items.map((e) => (e.id === exp.id ? { ...e, isSaved: nextSaved } : e)) }
+    );
     try {
       if (nextSaved) await saveExperience(exp.id);
       else await unsaveExperience(exp.id);
     } catch {
-      setExpItems((prev) => prev.map((e) => (e.id === exp.id ? { ...e, isSaved: !nextSaved } : e)));
+      client.setQueryData<ExperienceListResponse>(expKey, (data) =>
+        data && { ...data, items: data.items.map((e) => (e.id === exp.id ? { ...e, isSaved: !nextSaved } : e)) }
+      );
     } finally {
       setSavingExpIds((prev) => {
         const next = { ...prev };
@@ -677,8 +639,6 @@ export function CommunityDetailClient({
                   role="tab"
                   aria-selected={active}
                   onClick={() => {
-                    if (t.id === "experiences") setExpState("loading");
-                    if (t.id === "members") setMembersState("loading");
                     setTab(t.id);
                   }}
                   className={`relative min-h-[44px] shrink-0 px-4 py-2.5 text-sm font-semibold transition-colors ${
@@ -738,8 +698,7 @@ export function CommunityDetailClient({
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      setExpState("loading");
-                      setExpTick((n) => n + 1);
+                      void experiencesQuery.refetch();
                     }}
                   >
                     Retry
@@ -783,7 +742,6 @@ export function CommunityDetailClient({
                     type="button"
                     onClick={() => {
                       if (membersView !== "ACTIVE") {
-                        setMembersState("loading");
                         setMembersView("ACTIVE");
                       }
                     }}
@@ -799,7 +757,6 @@ export function CommunityDetailClient({
                     type="button"
                     onClick={() => {
                       if (membersView !== "PENDING") {
-                        setMembersState("loading");
                         setMembersView("PENDING");
                       }
                     }}
@@ -833,8 +790,7 @@ export function CommunityDetailClient({
                     variant="secondary"
                     size="sm"
                     onClick={() => {
-                      setMembersState("loading");
-                      setMembersTick((n) => n + 1);
+                      void membersQuery.refetch();
                     }}
                   >
                     Retry
@@ -1048,7 +1004,17 @@ export function CommunityDetailClient({
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={() => setEditingSettings((v) => !v)}
+                        onClick={() => {
+                          if (!editingSettings) {
+                            setEditName(community.name);
+                            setEditDesc(community.description);
+                            setEditGuidelines(community.guidelines ?? "");
+                            setEditCategoryId(community.category.id);
+                            setEditLocationId(community.location.id);
+                            setEditVisibility(community.visibility);
+                          }
+                          setEditingSettings((v) => !v);
+                        }}
                       >
                         {editingSettings ? "Close editor" : "Edit info"}
                       </Button>

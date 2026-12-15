@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { categoriesQuery, locationsQuery, memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
+import { categoriesQuery, locationsQuery, memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -132,7 +132,7 @@ export function HostWizard({
   const locations = locationsResult.data ?? [];
   const identity = useMemberIdentity();
   const clubs = useQuery({
-    ...restrictedQuery,
+    ...memberListQuery,
     queryKey: memberKey(identity, "host-clubs", "moderating"),
     queryFn: ({ signal }) => listMyCommunities("moderating", signal),
   });

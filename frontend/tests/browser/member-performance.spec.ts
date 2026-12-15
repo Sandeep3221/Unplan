@@ -278,3 +278,140 @@ for (const width of [390, 1440]) {
     console.log(JSON.stringify({ width, ...result }));
   });
 }
+
+test("Phase 9I journeys preserve cache, prevent conversation bleed, and eliminate repeat skeletons", async ({ page, context }, testInfo) => {
+  test.skip(Boolean(process.env.UNPLAN_PERF_BASELINE), "Phase 9I regression");
+  await page.setViewportSize({ width: 1440, height: 844 });
+  await setFixtureSession(context);
+  await installMobileFixtures(page, "populated", { origin, apiOrigin: "https://api.example.test", delayMs: 80 });
+
+  const requests: string[] = [];
+  const messageRequests: string[] = [];
+  let releaseConvB: () => void = () => {};
+  const convBGate = new Promise<void>((resolve) => { releaseConvB = resolve; });
+  let revokeConvA = false;
+
+  await page.route(/https:\/\/api\.example\.test\/api\/v1\/conversations\/[^/]+\/messages/, async (route) => {
+    const url = new URL(route.request().url());
+    messageRequests.push(url.pathname + url.search);
+    if (url.pathname.includes("/foothills/messages")) {
+      if (revokeConvA) {
+        await route.fulfill({ status: 403, json: { success: false, error: { code: "CONVERSATION_ACCESS_DENIED", message: "Access revoked." } } });
+        return;
+      }
+      if (url.searchParams.has("afterSeq")) {
+        await route.fulfill({
+          json: {
+            success: true,
+            data: {
+              conversation: { id: "foothills", type: "EXPERIENCE", title: first.title, subtitle: "Experience chat", avatarUrl: null, contextHref: "/experiences/forest-ride", isPrivateContext: false, directRequestStatus: null, isRequestRecipient: false, canWrite: true, readOnlyReason: null, lastMessageSeq: 4, myLastReadSeq: 4, otherMemberLastReadSeq: null, muted: false, archived: false, otherUser: null, lastActivityAt: first.createdAt, createdAt: first.createdAt, updatedAt: first.updatedAt },
+              items: [],
+              hasMoreOlder: false,
+              latestSeq: 4,
+              hasMoreChanges: false,
+            },
+          },
+        });
+        return;
+      }
+    }
+    if (url.pathname.includes("/direct-ananya/messages")) {
+      await convBGate;
+      await route.fulfill({
+        json: {
+          success: true,
+          data: {
+            conversation: { id: "direct-ananya", type: "DIRECT", title: "Ananya Chatterjee Biswas", subtitle: null, avatarUrl: null, contextHref: null, isPrivateContext: false, directRequestStatus: "ACCEPTED", isRequestRecipient: false, canWrite: true, readOnlyReason: null, lastMessageSeq: 1, myLastReadSeq: 1, otherMemberLastReadSeq: 1, muted: false, archived: false, otherUser: { id: "ananya", username: "ananya", displayName: "Ananya Chatterjee Biswas", profileImageUrl: null }, lastActivityAt: first.createdAt, createdAt: first.createdAt, updatedAt: first.updatedAt },
+            items: [{
+              id: "direct-msg-1", conversationId: "direct-ananya", seq: 1, clientMutationId: "dm-1", type: "TEXT",
+              content: "See you at the café tomorrow.", sender: { username: "ananya", displayName: "Ananya Chatterjee Biswas", profileImageUrl: null },
+              isDeleted: false, attachments: [], replyTo: null, createdAt: first.createdAt, editedAt: null, deletedAt: null,
+            }],
+            hasMoreOlder: false,
+            latestSeq: 1,
+          },
+        },
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/^\/api\/(?:auth|v1)\//.test(path)) requests.push(path);
+  });
+
+  // Journey 7 & 8: Explore -> Host -> Profile -> Edit profile -> Discover
+  await page.goto("/home/explore");
+  await expect(page.getByRole("heading", { name: first.title! })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Application" });
+  await nav.getByRole("link", { name: "Host", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "What are you planning?" })).toBeVisible();
+  await nav.getByRole("link", { name: "Profile", exact: true }).click();
+  await expect(page.getByRole("heading", { name: profile.displayName! })).toBeVisible();
+  await page.getByRole("button", { name: "Edit profile" }).click();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeVisible();
+  await nav.getByRole("link", { name: "Discover", exact: true }).click();
+  await expect(page.getByRole("heading", { name: first.title! })).toBeVisible();
+
+  // Journey 6: Notifications bell -> Close -> Reopen (no skeleton on reopen)
+  const bell = page.getByRole("button", { name: /^Notifications/ });
+  await bell.click();
+  await expect(page.getByText("Sunday cycle ride through the Mahananda forest has an updated start time")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await bell.click();
+  await expect(page.getByText("Sunday cycle ride through the Mahananda forest has an updated start time")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  // Journey 4: My Activities -> Hosting -> Going -> Requests -> Saved -> Hosting (no skeleton on return)
+  await nav.getByRole("link", { name: "My Activities", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Tea garden ride with the Foothills group" })).toBeVisible();
+  const tablist = page.getByRole("tablist", { name: "Activity sections" });
+  await tablist.getByRole("tab", { name: "Going" }).click();
+  await expect(page.getByRole("heading", { name: "No confirmed plans yet" })).toBeVisible();
+  await tablist.getByRole("tab", { name: "Requests" }).click();
+  await expect(page.getByRole("heading", { name: "My Activities" })).toBeVisible();
+  await tablist.getByRole("tab", { name: "Saved" }).click();
+  await expect(page.getByRole("heading", { name: "My Activities" })).toBeVisible();
+  const hostingReturnStart = performance.now();
+  await tablist.getByRole("tab", { name: "Hosting" }).click();
+  await expect(page.getByRole("heading", { name: "Tea garden ride with the Foothills group" })).toBeVisible();
+  const hostingReturnMs = Math.round(performance.now() - hostingReturnStart);
+  await expect(page.getByRole("status", { name: "Loading activities" })).toHaveCount(0);
+
+  // Journey 5: Messages -> Conversation A -> Conversation B -> Conversation A
+  await page.getByRole("link", { name: /^Messages/ }).click();
+  await page.getByRole("link", { name: /Sunday cycle ride/ }).first().click();
+  await expect(page.getByText("Can we meet by the tea stall before heading into the forest?")).toBeVisible();
+
+  await page.getByRole("link", { name: /Ananya Chatterjee Biswas/ }).first().click();
+  // Never display Conversation A's messages while Conversation B is loading
+  await expect(page.getByRole("status", { name: "Loading conversation" })).toBeVisible();
+  await expect(page.getByText("Can we meet by the tea stall before heading into the forest?")).toHaveCount(0);
+  releaseConvB();
+  await expect(page.getByText("See you at the café tomorrow.")).toBeVisible();
+
+  const returnConvAStart = performance.now();
+  await page.getByRole("link", { name: /Sunday cycle ride/ }).first().click();
+  await expect(page.getByText("Can we meet by the tea stall before heading into the forest?")).toBeVisible();
+  const returnConvAMs = Math.round(performance.now() - returnConvAStart);
+  expect(messageRequests.some((r) => r.includes("/foothills/messages") && r.includes("afterSeq=4"))).toBe(true);
+
+  // Journey 10: Access revocation on Conversation A clears cached messages
+  revokeConvA = true;
+  await page.getByRole("link", { name: /Ananya Chatterjee Biswas/ }).first().click();
+  await expect(page.getByText("See you at the café tomorrow.")).toBeVisible();
+  await page.getByRole("link", { name: /Sunday cycle ride/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Conversation unavailable" })).toBeVisible();
+  await expect(page.getByText("Can we meet by the tea stall before heading into the forest?")).toHaveCount(0);
+
+  // Single auth token + single profile across all journeys
+  expect(requests.filter((r) => r === "/api/auth/token")).toHaveLength(1);
+  expect(requests.filter((r) => r === "/api/v1/account/me")).toHaveLength(1);
+
+  await testInfo.attach("phase9i-journeys.json", {
+    body: JSON.stringify({ hostingReturnMs, returnConvAMs, totalApiAuthRequests: requests.length }, null, 2),
+    contentType: "application/json",
+  });
+});

@@ -1,45 +1,40 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { memberKey, useMemberIdentity } from "@/hooks/member-queries";
 import { MagnifyingGlass, WarningCircle } from "@phosphor-icons/react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { listAdminUsers } from "@/services/admin";
-import type { AdminUserItem, PaginationMeta } from "@/types/admin";
 
 export function AdminUsersPage() {
+  const identity = useMemberIdentity();
   const [q, setQ] = useState("");
   const [appliedQ, setAppliedQ] = useState("");
   const [status, setStatus] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [page, setPage] = useState(1);
 
-  const [state, setState] = useState<"loading" | "error" | "success">("loading");
-  const [error, setError] = useState("");
-  const [items, setItems] = useState<AdminUserItem[]>([]);
-  const [pagination, setPagination] = useState<PaginationMeta | null>(null);
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    listAdminUsers({ page, limit: 20, q: appliedQ || undefined, status, role: roleFilter })
-      .then((res) => {
-        if (!active) return;
-        setItems(res.items);
-        setPagination(res.pagination);
-        setError("");
-        setState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : "Could not load users.");
-        setState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [page, appliedQ, status, roleFilter, tick]);
+  const usersQuery = useQuery({
+    queryKey: memberKey(identity, "admin", "users", { page, appliedQ, status, roleFilter }),
+    queryFn: () => listAdminUsers({ page, limit: 20, q: appliedQ || undefined, status, role: roleFilter }),
+    staleTime: 0,
+    gcTime: 30_000,
+    refetchOnMount: "always",
+    placeholderData: keepPreviousData,
+    meta: { restricted: true },
+  });
+  const items = usersQuery.data?.items ?? [];
+  const pagination = usersQuery.data?.pagination ?? null;
+  const error = usersQuery.error instanceof Error ? usersQuery.error.message : "";
+  const state: "loading" | "error" | "success" =
+    usersQuery.isPending || (usersQuery.isFetching && !usersQuery.data)
+      ? "loading"
+      : usersQuery.isError
+        ? "error"
+        : "success";
 
   return (
     <AdminShell title="User Accounts & Roles">
@@ -47,7 +42,6 @@ export function AdminUsersPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            setState("loading");
             setPage(1);
             setAppliedQ(q.trim());
           }}
@@ -71,7 +65,6 @@ export function AdminUsersPage() {
             aria-label="Filter by account status"
             value={status}
             onChange={(e) => {
-              setState("loading");
               setPage(1);
               setStatus(e.target.value);
             }}
@@ -85,7 +78,6 @@ export function AdminUsersPage() {
             aria-label="Filter by platform role"
             value={roleFilter}
             onChange={(e) => {
-              setState("loading");
               setPage(1);
               setRoleFilter(e.target.value);
             }}
@@ -117,8 +109,7 @@ export function AdminUsersPage() {
               variant="secondary"
               size="sm"
               onClick={() => {
-                setState("loading");
-                setTick((n) => n + 1);
+                void usersQuery.refetch();
               }}
             >
               Retry
@@ -208,7 +199,6 @@ export function AdminUsersPage() {
                 size="sm"
                 disabled={pagination.page <= 1}
                 onClick={() => {
-                  setState("loading");
                   setPage((p) => Math.max(1, p - 1));
                 }}
               >
@@ -220,7 +210,6 @@ export function AdminUsersPage() {
                 size="sm"
                 disabled={!pagination.hasMore}
                 onClick={() => {
-                  setState("loading");
                   setPage((p) => p + 1);
                 }}
               >

@@ -158,7 +158,7 @@ export async function readPublicProfile(
   }
 
   const now = new Date();
-  const [hosted, publicMemberships] = await Promise.all([
+  const [hosted, publicMemberships, blockRows] = await Promise.all([
     db.experience.findMany({
       where: {
         hostId: user.id,
@@ -199,11 +199,8 @@ export async function readPublicProfile(
         },
       },
     }),
-  ]);
-
-  const blockRows =
     viewerUserId && viewerUserId !== user.id
-      ? await db.userBlock.findMany({
+      ? db.userBlock.findMany({
           where: {
             OR: [
               { blockerId: viewerUserId, blockedId: user.id },
@@ -212,7 +209,8 @@ export async function readPublicProfile(
           },
           select: { blockerId: true },
         })
-      : [];
+      : Promise.resolve([]),
+  ]);
 
   return {
     id: user.id,

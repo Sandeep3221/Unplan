@@ -6,7 +6,6 @@ import { useContext, useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowCounterClockwise, WarningCircle } from "@phosphor-icons/react";
 import { categoriesQuery, locationsQuery, MemberAccess, useMemberProfile } from "@/hooks/member-queries";
-import { MemberRealtime, useMemberRealtime } from "@/hooks/member-realtime";
 import { buttonClasses } from "@/components/ui/button";
 import { MemberShell } from "./member-shell";
 import { signOutMember } from "./member-session";
@@ -41,7 +40,6 @@ export function MemberLayout({ children }: { children: ReactNode }) {
   const access = useContext(MemberAccess);
   const profileQuery = useMemberProfile(!access);
   const profile = access ? null : profileQuery.data ?? null;
-  const realtime = useMemberRealtime(Boolean(profile?.onboardingComplete));
   const [signingOut, setSigningOut] = useState(false);
   const [, area, sectionPath] = pathname.split("/");
   const section = area === "home" ? sectionPath : area === "messages" && sectionPath ? "messages-thread" :
@@ -74,36 +72,34 @@ export function MemberLayout({ children }: { children: ReactNode }) {
     access ? "Your session is unavailable. Please sign in again." : profile ? "" : profileQuery.error?.message;
 
   return (
-    <MemberRealtime.Provider value={realtime}>
-      <MemberShell section={section} profile={profile} signingOut={signingOut} onLogout={logout}>
-        {error ? (
-          <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-4 text-sm font-medium text-[var(--danger)]">
-            <div className="flex items-center gap-2.5">
-              <WarningCircle className="h-5 w-5 shrink-0" weight="fill" aria-hidden="true" />
-              <span>{error}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              {access === "ACCOUNT_INACTIVE" ? (
-                <>
-                  <button type="button" onClick={() => location.reload()} className={buttonClasses({ variant: "secondary", size: "sm" })}>Recheck access</button>
-                  <Link href="/safety" className={buttonClasses({ variant: "primary", size: "sm" })}>
-                    Review restrictions & appeals
-                  </Link>
-                </>
-              ) : (
-                <>
-                  <button type="button" onClick={() => access ? location.reload() : void profileQuery.refetch()}
-                    className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                    <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
-                    <span>Retry</span>
-                  </button>
-                  <Link href="/auth/login" className={buttonClasses({ variant: "primary", size: "sm" })}>Sign in</Link>
-                </>
-              )}
-            </div>
+    <MemberShell section={section} profile={profile} signingOut={signingOut} onLogout={logout}>
+      {error ? (
+        <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] p-4 text-sm font-medium text-[var(--danger)]">
+          <div className="flex items-center gap-2.5">
+            <WarningCircle className="h-5 w-5 shrink-0" weight="fill" aria-hidden="true" />
+            <span>{error}</span>
           </div>
-        ) : !profile || redirectTo ? <MemberSkeleton isOnboarding={isOnboarding} /> : children}
-      </MemberShell>
-    </MemberRealtime.Provider>
+          <div className="flex items-center gap-2">
+            {access === "ACCOUNT_INACTIVE" ? (
+              <>
+                <button type="button" onClick={() => location.reload()} className={buttonClasses({ variant: "secondary", size: "sm" })}>Recheck access</button>
+                <Link href="/safety" className={buttonClasses({ variant: "primary", size: "sm" })}>
+                  Review restrictions & appeals
+                </Link>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => access ? location.reload() : void profileQuery.refetch()}
+                  className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                  <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+                  <span>Retry</span>
+                </button>
+                <Link href="/auth/login" className={buttonClasses({ variant: "primary", size: "sm" })}>Sign in</Link>
+              </>
+            )}
+          </div>
+        </div>
+      ) : !profile || redirectTo ? <MemberSkeleton isOnboarding={isOnboarding} /> : children}
+    </MemberShell>
   );
 }

@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { discoveryFreshMs, hasPrivateDiscoveryData, memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
+import { discoveryFreshMs, hasPrivateDiscoveryData, memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import {
   Bell,
   CalendarBlank,
@@ -62,8 +62,12 @@ export const mobileNavItems = [
 ] as const;
 
 function canPrefetchOnConnection() {
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
-  return !connection?.saveData;
+  const connection = (navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  }).connection;
+  if (connection?.saveData) return false;
+  if (connection?.effectiveType === "slow-2g" || connection?.effectiveType === "2g") return false;
+  return true;
 }
 
 function AvatarBadge({ profile }: { profile: Profile | null }) {
@@ -133,7 +137,7 @@ export function MemberShell({
   });
   const recentKey = memberKey(identity, "notifications", "recent", 6);
   const recent = useQuery({
-    ...restrictedQuery, queryKey: recentKey, enabled: enabled && notifOpen,
+    ...memberListQuery, queryKey: recentKey, enabled: enabled && notifOpen,
     queryFn: ({ signal }) => listNotifications({ filter: "all", limit: 6 }, signal),
   });
   const unreadTotal = (messageBadge.data?.unreadMessages ?? 0) + (messageBadge.data?.pendingRequests ?? 0);
@@ -145,25 +149,58 @@ export function MemberShell({
   const menuRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
+  function prefetchRoute(route: string) {
+    if (!enabled || !canPrefetchOnConnection()) return;
+    router.prefetch(route);
+  }
+
   function prefetchFeed(path: string) {
-    if (!enabled || section === path || (path !== "discover" && path !== "communities")) return;
-    if (canPrefetchOnConnection()) router.prefetch(`/home/${path}`, { kind: "full" });
+    if (!enabled || section === path || !canPrefetchOnConnection()) return;
+    if (path === "discover" || path === "communities") {
+      router.prefetch(`/home/${path}`, { kind: "full" });
+    } else {
+      router.prefetch(`/home/${path}`);
+    }
   }
 
   function toggleNotifications() {
-    if (!notifOpen) void client.resetQueries({ queryKey: recentKey, exact: true });
     setNotificationPath(notifOpen ? null : pathname);
   }
 
   useEffect(() => {
     if (!enabled || !canPrefetchOnConnection()) return;
-    const next = section === "communities" ? { route: "discover", resource: "discover" } :
-      section === "discover" ? { route: "communities", resource: "clubs" } : null;
-    if (!next) return;
-    const previousVisit = client.getQueryCache().findAll({ queryKey: memberKey(identity, next.resource) })
-      .some((query) => !query.state.isInvalidated && Date.now() - query.state.dataUpdatedAt < discoveryFreshMs && !hasPrivateDiscoveryData(query));
-    if (previousVisit) router.prefetch(`/home/${next.route}`, { kind: "full" });
-  }, [client, enabled, identity, router, section]);
+    const routes = [
+      "/home/discover",
+      "/home/explore",
+      "/home/communities",
+      "/home/host",
+      "/home/my-activities",
+      "/home/profile",
+      "/messages",
+      "/notifications",
+    ];
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const run = () => {
+      for (const route of routes) {
+        if (route !== pathname) router.prefetch(route);
+      }
+      const next = section === "communities" ? { route: "discover", resource: "discover" } :
+        section === "discover" ? { route: "communities", resource: "clubs" } : null;
+      if (!next) return;
+      const previousVisit = client.getQueryCache().findAll({ queryKey: memberKey(identity, next.resource) })
+        .some((query) => !query.state.isInvalidated && Date.now() - query.state.dataUpdatedAt < discoveryFreshMs && !hasPrivateDiscoveryData(query));
+      if (previousVisit) router.prefetch(`/home/${next.route}`, { kind: "full" });
+    };
+    if (typeof idleWindow.requestIdleCallback === "function") {
+      const id = idleWindow.requestIdleCallback(run, { timeout: 1200 });
+      return () => idleWindow.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(run, 300);
+    return () => window.clearTimeout(timer);
+  }, [client, enabled, identity, pathname, router, section]);
 
   useEffect(() => {
     if (!isMessagesRoute || !window.visualViewport) return;
@@ -277,6 +314,7 @@ export function MemberShell({
                     prefetch={false}
                     onMouseEnter={() => prefetchFeed(item.path)}
                     onFocus={() => prefetchFeed(item.path)}
+                    onPointerDown={() => prefetchFeed(item.path)}
                     aria-current={active ? "page" : undefined}
                     className={`relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-semibold lg:px-2.5 lg:text-sm xl:px-3.5 transition-colors ${
                       active
@@ -311,6 +349,10 @@ export function MemberShell({
               <>
                 <Link
                   href="/messages"
+                  prefetch={false}
+                  onMouseEnter={() => prefetchRoute("/messages")}
+                  onFocus={() => prefetchRoute("/messages")}
+                  onPointerDown={() => prefetchRoute("/messages")}
                   aria-label={unreadTotal > 0 ? `Messages (${unreadTotal} unread)` : "Messages"}
                   aria-current={isMessagesRoute ? "page" : undefined}
                   className={`relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl transition-colors active:bg-[var(--surface-tint)] hover:bg-[var(--surface-subtle)] md:size-9 ${
@@ -330,6 +372,10 @@ export function MemberShell({
                 </Link>
                 <Link
                   href="/notifications"
+                  prefetch={false}
+                  onMouseEnter={() => prefetchRoute("/notifications")}
+                  onFocus={() => prefetchRoute("/notifications")}
+                  onPointerDown={() => prefetchRoute("/notifications")}
                   aria-label={
                     unreadNotifs > 0
                       ? `Notifications (${unreadNotifs} unread)`
@@ -595,6 +641,7 @@ export function MemberShell({
                   key={item.path}
                   href={`/home/${item.path}`}
                   prefetch={false}
+                  onPointerDown={() => prefetchFeed(item.path)}
                   aria-current={active ? "page" : undefined}
                   className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[0.6875rem] leading-tight font-semibold transition-colors focus-visible:outline-offset-[-3px] active:bg-[var(--surface-subtle)] ${
                     active ? "text-[var(--accent)]" : "text-[var(--ink-secondary)]"

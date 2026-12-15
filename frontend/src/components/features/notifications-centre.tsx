@@ -15,7 +15,7 @@ import {
   WarningCircle,
 } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
+import { memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import { useRealtimeStatus } from "@/hooks/member-realtime";
 import { NotificationTypeIcon } from "./notification-type-icon";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -68,7 +68,7 @@ export function NotificationsCentre() {
   const selectedCategory = category === "ALL" ? undefined : category;
   const queryKey = memberKey(identity, "notifications", "list", filter, selectedCategory);
   const notifications = useInfiniteQuery({
-    ...restrictedQuery, queryKey,
+    ...memberListQuery, queryKey,
     queryFn: ({ pageParam, signal }) => listNotifications({ filter, category: selectedCategory, beforeCursor: pageParam, limit: 25 }, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.hasMore ? last.nextCursor ?? undefined : undefined,

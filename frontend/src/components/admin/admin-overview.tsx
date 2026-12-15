@@ -1,39 +1,36 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { memberKey, useMemberIdentity } from "@/hooks/member-queries";
 import { WarningCircle } from "@phosphor-icons/react";
 import { AdminShell, useAdminContext } from "@/components/admin/admin-shell";
 import { Button } from "@/components/ui/button";
 import { getAdminOverview } from "@/services/admin";
-import type { AdminOverviewResponse } from "@/types/admin";
 
 function OverviewBody() {
   const { role } = useAdminContext();
+  const identity = useMemberIdentity();
   const [days, setDays] = useState(30);
-  const [state, setState] = useState<"loading" | "error" | "success">("loading");
-  const [error, setError] = useState("");
-  const [data, setData] = useState<AdminOverviewResponse | null>(null);
-  const [tick, setTick] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    getAdminOverview(days)
-      .then((res) => {
-        if (!active) return;
-        setData(res);
-        setError("");
-        setState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setError(err instanceof Error ? err.message : "Could not load overview statistics.");
-        setState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [days, tick]);
+  const overviewQuery = useQuery({
+    queryKey: memberKey(identity, "admin", "overview", days),
+    queryFn: () => getAdminOverview(days),
+    enabled: role !== "MODERATOR",
+    staleTime: 15_000,
+    gcTime: 60_000,
+    placeholderData: keepPreviousData,
+    meta: { restricted: true },
+  });
+  const data = overviewQuery.data ?? null;
+  const error = overviewQuery.error instanceof Error ? overviewQuery.error.message : "";
+  const state: "loading" | "error" | "success" =
+    overviewQuery.isPending || (overviewQuery.isFetching && !data)
+      ? "loading"
+      : overviewQuery.isError
+        ? "error"
+        : "success";
 
   if (role === "MODERATOR") {
     return (
@@ -79,7 +76,6 @@ function OverviewBody() {
               type="button"
               onClick={() => {
                 if (w === days) return;
-                setState("loading");
                 setDays(w);
               }}
               className={`h-8 rounded-lg px-3 text-xs font-semibold transition-colors ${
@@ -116,8 +112,7 @@ function OverviewBody() {
             variant="secondary"
             size="sm"
             onClick={() => {
-              setState("loading");
-              setTick((n) => n + 1);
+              void overviewQuery.refetch();
             }}
           >
             Retry

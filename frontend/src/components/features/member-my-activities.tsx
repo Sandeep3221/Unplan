@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { hasPrivateDiscoveryData, memberKey, restrictedQuery, updateDiscoveryBookmark, useMemberIdentity } from "@/hooks/member-queries";
+import { hasPrivateDiscoveryData, memberKey, memberListQuery, updateDiscoveryBookmark, useMemberIdentity } from "@/hooks/member-queries";
 import {
   ArrowCounterClockwise,
   ArrowSquareOut,
@@ -197,15 +197,15 @@ export function MemberMyActivities() {
   const savedKey = memberKey(identity, "saved", 1);
 
   const host = useQuery({
-    ...restrictedQuery, queryKey: memberKey(identity, "hosted", "all"),
+    ...memberListQuery, queryKey: memberKey(identity, "hosted", "all"),
     queryFn: ({ signal }) => listMyExperiences("all", signal), enabled: section === "hosting",
   });
   const going = useQuery({
-    ...restrictedQuery, queryKey: memberKey(identity, "participations", "going", 1),
+    ...memberListQuery, queryKey: memberKey(identity, "participations", "going", 1),
     queryFn: ({ signal }) => listMyParticipations("going", 1, signal), enabled: section === "going",
   });
   const requests = useQuery({
-    ...restrictedQuery, queryKey: memberKey(identity, "participations", "requests", 1),
+    ...memberListQuery, queryKey: memberKey(identity, "participations", "requests", 1),
     queryFn: ({ signal }) => listMyParticipations("requests", 1, signal), enabled: section === "requests",
   });
   const saved = useQuery({
@@ -249,11 +249,9 @@ export function MemberMyActivities() {
     if (next === section) return;
     setActionError("");
     setNotice("");
-    const target = next === "hosting" ? host : next === "going" ? going : next === "requests" ? requests : saved;
     const savedCache = client.getQueryCache().find({ queryKey: savedKey, exact: true });
-    if (target.data && (next !== "saved" || (savedCache && hasPrivateDiscoveryData(savedCache)))) {
-      const key = next === "hosting" ? memberKey(identity, "hosted", "all") : next === "saved" ? savedKey : memberKey(identity, "participations", next, 1);
-      void client.resetQueries({ queryKey: key, exact: true });
+    if (next === "saved" && savedCache && hasPrivateDiscoveryData(savedCache)) {
+      void client.resetQueries({ queryKey: savedKey, exact: true });
     }
     setSection(next);
   }

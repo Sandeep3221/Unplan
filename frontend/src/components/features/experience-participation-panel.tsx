@@ -4,6 +4,8 @@ import { Modal } from "@/components/ui/modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   BookmarkSimple,
@@ -34,12 +36,15 @@ import {
 } from "@/services/experiences";
 import { openExperienceConversation } from "@/services/messaging";
 import type {
-  ParticipationRecord,
-  PrivateMeetingDetails,
+  ParticipationStatusResponse,
   PublicExperience,
 } from "@/types/experience";
 
 type SheetMode = "join" | "request" | "leave" | null;
+
+type ParticipationAuthResult =
+  | { signedIn: false; data: null }
+  | { signedIn: true; data: ParticipationStatusResponse };
 
 export function ExperienceParticipationPanel({
   experience,
@@ -48,19 +53,32 @@ export function ExperienceParticipationPanel({
 }) {
   const router = useRouter();
   const shouldReduceMotion = useReducedMotion();
+  const client = useQueryClient();
+  const identity = useMemberIdentity();
+  const queryKey = memberKey(identity, "experience-participation", experience.id);
 
-  const [authResolved, setAuthResolved] = useState(false);
   const [mountNowMs] = useState(() => Date.now());
-  const [signedIn, setSignedIn] = useState(false);
-  const [isHost, setIsHost] = useState(Boolean(experience.isHost));
-  const [isSaved, setIsSaved] = useState(Boolean(experience.isSaved));
-  const [participation, setParticipation] = useState<ParticipationRecord | null>(null);
-  const [confirmedCount, setConfirmedCount] = useState<number>(experience.confirmedCount ?? 0);
-  const [maxCapacity, setMaxCapacity] = useState<number | null>(experience.maxCapacity ?? null);
-  const [remainingSpots, setRemainingSpots] = useState<number | null>(
-    experience.remainingSpots ?? null,
-  );
-  const [privateDetails, setPrivateDetails] = useState<PrivateMeetingDetails | null>(null);
+  const participationQuery = useQuery<ParticipationAuthResult>({
+    ...memberListQuery,
+    queryKey,
+    queryFn: async ({ signal }) => {
+      const token = await tryGetBearerToken();
+      if (!token) return { signedIn: false, data: null };
+      const data = await getMyParticipation(experience.id, signal);
+      return { signedIn: true, data };
+    },
+  });
+
+  const resolvedData = participationQuery.data?.data ?? null;
+  const authResolved = !participationQuery.isPending;
+  const signedIn = Boolean(participationQuery.data?.signedIn);
+  const isHost = resolvedData?.isHost ?? Boolean(experience.isHost);
+  const isSaved = resolvedData?.isSaved ?? Boolean(experience.isSaved);
+  const participation = resolvedData?.participation ?? null;
+  const confirmedCount = resolvedData?.confirmedCount ?? (experience.confirmedCount ?? 0);
+  const maxCapacity = resolvedData?.maxCapacity ?? (experience.maxCapacity ?? null);
+  const remainingSpots = resolvedData?.remainingSpots ?? (experience.remainingSpots ?? null);
+  const privateDetails = resolvedData?.privateDetails ?? null;
 
   const [sheetMode, setSheetMode] = useState<SheetMode>(null);
   const [requestMessage, setRequestMessage] = useState("");
@@ -71,54 +89,20 @@ export function ExperienceParticipationPanel({
   const [actionNotice, setActionNotice] = useState("");
 
   useEffect(() => {
-    let pending: AbortController | undefined;
-    const revalidate = () => {
-      pending?.abort();
-      pending = new AbortController();
-      const { signal } = pending;
-      void tryGetBearerToken()
-        .then((token) => {
-          if (signal.aborted) return null;
-          if (!token) {
-            setSignedIn(false);
-            setPrivateDetails(null);
-            setParticipation(null);
-            setAuthResolved(true);
-            return null;
-          }
-          setSignedIn(true);
-          return getMyParticipation(experience.id, signal);
-        })
-        .then((data) => {
-          if (signal.aborted || !data) return;
-          setIsHost(data.isHost);
-          setIsSaved(data.isSaved);
-          setParticipation(data.participation);
-          setConfirmedCount(data.confirmedCount);
-          setMaxCapacity(data.maxCapacity);
-          setRemainingSpots(data.remainingSpots);
-          setPrivateDetails(data.privateDetails);
-          setAuthResolved(true);
-        })
-        .catch(() => {
-          if (signal.aborted) return;
-          setPrivateDetails(null);
-          setParticipation(null);
-          setAuthResolved(true);
-        });
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void participationQuery.refetch();
     };
-    const onVisibility = () => { if (document.visibilityState === "visible") revalidate(); };
-    const onSession = () => { setPrivateDetails(null); setParticipation(null); revalidate(); };
-    revalidate();
+    const onSession = () => {
+      void participationQuery.refetch();
+    };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener(AUTH_SESSION_CHANGED, onSession);
 
     return () => {
-      pending?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener(AUTH_SESSION_CHANGED, onSession);
     };
-  }, [experience.id]);
+  }, [participationQuery]);
 
   useEffect(() => {
     if (!sheetMode) return;
@@ -156,7 +140,9 @@ export function ExperienceParticipationPanel({
     const nextSaved = !isSaved;
     setSaveBusy(true);
     setActionError("");
-    setIsSaved(nextSaved);
+    client.setQueryData<ParticipationAuthResult>(queryKey, (prev) =>
+      prev?.signedIn ? { ...prev, data: { ...prev.data, isSaved: nextSaved } } : prev
+    );
     try {
       if (nextSaved) {
         await saveExperience(experience.id);
@@ -164,7 +150,9 @@ export function ExperienceParticipationPanel({
         await unsaveExperience(experience.id);
       }
     } catch (err) {
-      setIsSaved(!nextSaved);
+      client.setQueryData<ParticipationAuthResult>(queryKey, (prev) =>
+        prev?.signedIn ? { ...prev, data: { ...prev.data, isSaved: !nextSaved } } : prev
+      );
       setActionError(err instanceof Error ? err.message : "Could not update saved state.");
     } finally {
       setSaveBusy(false);
@@ -181,11 +169,18 @@ export function ExperienceParticipationPanel({
         experience.id,
         experience.joiningMethod === "APPROVAL_REQUIRED" ? requestMessage.trim() || null : null,
       );
-      setParticipation(res.participation);
-      setConfirmedCount(res.confirmedCount);
-      setMaxCapacity(res.maxCapacity);
-      setRemainingSpots(res.remainingSpots);
-      setPrivateDetails(res.privateDetails);
+      client.setQueryData<ParticipationAuthResult>(queryKey, (prev) => ({
+        signedIn: true,
+        data: {
+          isHost: prev?.signedIn ? prev.data.isHost : false,
+          isSaved: prev?.signedIn ? prev.data.isSaved : isSaved,
+          participation: res.participation,
+          confirmedCount: res.confirmedCount,
+          maxCapacity: res.maxCapacity,
+          remainingSpots: res.remainingSpots,
+          privateDetails: res.privateDetails,
+        },
+      }));
       setRequestMessage("");
       setSheetMode(null);
       setActionNotice(
@@ -208,11 +203,18 @@ export function ExperienceParticipationPanel({
     setActionNotice("");
     try {
       const res = await leaveExperience(experience.id);
-      setParticipation(res.participation);
-      setConfirmedCount(res.confirmedCount);
-      setMaxCapacity(res.maxCapacity);
-      setRemainingSpots(res.remainingSpots);
-      setPrivateDetails(null);
+      client.setQueryData<ParticipationAuthResult>(queryKey, (prev) => ({
+        signedIn: true,
+        data: {
+          isHost: prev?.signedIn ? prev.data.isHost : false,
+          isSaved: prev?.signedIn ? prev.data.isSaved : isSaved,
+          participation: res.participation,
+          confirmedCount: res.confirmedCount,
+          maxCapacity: res.maxCapacity,
+          remainingSpots: res.remainingSpots,
+          privateDetails: null,
+        },
+      }));
       setSheetMode(null);
       setActionNotice(
         status === "PENDING" ? "Your request has been cancelled." : "You left this experience.",

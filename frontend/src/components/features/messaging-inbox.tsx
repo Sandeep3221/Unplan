@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
+import { memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import { useRealtimeStatus } from "@/hooks/member-realtime";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -105,7 +105,7 @@ export function MessagingInbox({
   const identity = useMemberIdentity();
   const syncStatus = useRealtimeStatus("inbox");
   const inbox = useInfiniteQuery({
-    ...restrictedQuery,
+    ...memberListQuery,
     queryKey: memberKey(identity, "inbox", filter, searchQuery),
     queryFn: ({ pageParam, signal }) => listConversations(filter, searchQuery, pageParam, signal),
     initialPageParam: 1,

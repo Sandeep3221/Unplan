@@ -6,7 +6,7 @@ import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { categoriesQuery, discoveryFreshMs, hasPrivateDiscoveryData, locationsQuery, memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
+import { categoriesQuery, discoveryFreshMs, hasPrivateDiscoveryData, locationsQuery, memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowCounterClockwise,
@@ -84,7 +84,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
     refetchInterval: (query) => hasPrivateDiscoveryData(query) ? 30_000 : false,
   });
   const mine = useQuery({
-    ...restrictedQuery,
+    ...memberListQuery,
     queryKey: memberKey(identity, "my-clubs", mineFilter),
     queryFn: ({ signal }) => listMyCommunities(mineFilter, signal),
     enabled: tab === "mine",
@@ -98,7 +98,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
     discover.isError && (!discover.data || (discover.isRefetchError && discoverItems.some((item) => item.visibility === "PRIVATE"))) ? "error" : "success";
   const mineItems = mine.data ?? [];
   const mineError = mine.error?.message ?? "";
-  const mineState: LoadState = mine.isFetching || mine.isPending ? "loading" : mine.isError ? "error" : "success";
+  const mineState: LoadState = mine.isPending || (mine.isFetching && !mine.data) ? "loading" : mine.isError ? "error" : "success";
 
   function loadMore() {
     if (!discover.isFetching) void discover.fetchNextPage({ cancelRefetch: false });

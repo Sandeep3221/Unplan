@@ -4,6 +4,8 @@ import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { memberKey, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowCounterClockwise,
@@ -42,6 +44,7 @@ import { resolveApiMediaUrl } from "@/services/experiences";
 import type {
   CommunityCommentItem,
   CommunityDetail,
+  CommunityFeedResponse,
   CommunityPostItem,
   CommunityPostType,
 } from "@/types/community";
@@ -59,14 +62,41 @@ export function CommunityFeed({
   signedIn?: boolean;
 }) {
   const reduce = useReducedMotion();
+  const client = useQueryClient();
+  const identity = useMemberIdentity();
+  const feedKey = memberKey(identity, "community-feed", community.id);
+  const isPrivate = community.visibility === "PRIVATE";
 
-  const [posts, setPosts] = useState<CommunityPostItem[]>([]);
-  const [page, setPage] = useState(1);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadState, setLoadState] = useState<LoadState>("loading");
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState("");
-  const [reloadTick, setReloadTick] = useState(0);
+  const feedQuery = useInfiniteQuery({
+    queryKey: feedKey,
+    queryFn: ({ pageParam, signal }) => listCommunityPosts(community.id, pageParam, true, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.pagination.hasMore ? last.pagination.page + 1 : undefined),
+    staleTime: isPrivate ? 0 : 20_000,
+    gcTime: 60_000,
+    refetchOnMount: "always",
+    meta: { restricted: isPrivate },
+  });
+
+  const posts = feedQuery.data?.pages.flatMap((p) => p.items) ?? [];
+  const hasMore = feedQuery.hasNextPage;
+  const loadingMore = feedQuery.isFetchingNextPage;
+  const error = feedQuery.error instanceof Error ? feedQuery.error.message : "";
+  const loadState: LoadState =
+    feedQuery.isPending || (feedQuery.isFetching && !feedQuery.data)
+      ? "loading"
+      : feedQuery.isError && !feedQuery.isFetchNextPageError
+        ? "error"
+        : "success";
+
+  function updateFeedPosts(updater: (items: CommunityPostItem[]) => CommunityPostItem[]) {
+    client.setQueryData<InfiniteData<CommunityFeedResponse>>(feedKey, (data) =>
+      data && {
+        ...data,
+        pages: data.pages.map((page) => ({ ...page, items: updater(page.items) })),
+      }
+    );
+  }
 
   // Composer state
   const [composerText, setComposerText] = useState("");
@@ -100,28 +130,6 @@ export function CommunityFeed({
   } | null>(null);
 
   useEffect(() => {
-    let active = true;
-    listCommunityPosts(community.id, 1, true)
-      .then((res) => {
-        if (!active) return;
-        setPosts(res.items);
-        setPage(res.pagination.page);
-        setHasMore(res.pagination.hasMore);
-        setError("");
-        setLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setPosts([]);
-        setError(err instanceof Error ? err.message : "Could not load community feed.");
-        setLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [community.id, reloadTick]);
-
-  useEffect(() => {
     return () => {
       if (composerPhotoPreview) URL.revokeObjectURL(composerPhotoPreview);
     };
@@ -148,18 +156,9 @@ export function CommunityFeed({
     };
   }, [community.id, commentTarget, commentsTick]);
 
-  async function loadMorePosts() {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      const res = await listCommunityPosts(community.id, page + 1, true);
-      setPosts((prev) => [...prev, ...res.items]);
-      setPage(res.pagination.page);
-      setHasMore(res.pagination.hasMore);
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : "Could not load older posts.");
-    } finally {
-      setLoadingMore(false);
+  function loadMorePosts() {
+    if (!feedQuery.isFetching && hasMore) {
+      void feedQuery.fetchNextPage({ cancelRefetch: false });
     }
   }
 
@@ -202,8 +201,7 @@ export function CommunityFeed({
       setComposerPinned(false);
       setComposerPhoto(null);
       setComposerPhotoPreview(null);
-      setLoadState("loading");
-      setReloadTick((n) => n + 1);
+      void feedQuery.refetch();
     } catch (err) {
       setComposerError(err instanceof Error ? err.message : "Could not publish post.");
     } finally {
@@ -216,7 +214,7 @@ export function CommunityFeed({
     const nextLiked = !post.likedByMe;
     const prevCount = post.likeCount;
     setLikingIds((prev) => ({ ...prev, [post.id]: true }));
-    setPosts((prev) =>
+    updateFeedPosts((prev) =>
       prev.map((item) =>
         item.id === post.id
           ? { ...item, likedByMe: nextLiked, likeCount: Math.max(0, prevCount + (nextLiked ? 1 : -1)) }
@@ -227,13 +225,13 @@ export function CommunityFeed({
       const res = nextLiked
         ? await likeCommunityPost(community.id, post.id)
         : await unlikeCommunityPost(community.id, post.id);
-      setPosts((prev) =>
+      updateFeedPosts((prev) =>
         prev.map((item) =>
           item.id === post.id ? { ...item, likedByMe: res.likedByMe, likeCount: res.likeCount } : item
         )
       );
     } catch (err) {
-      setPosts((prev) =>
+      updateFeedPosts((prev) =>
         prev.map((item) =>
           item.id === post.id ? { ...item, likedByMe: !nextLiked, likeCount: prevCount } : item
         )
@@ -256,7 +254,7 @@ export function CommunityFeed({
       const updated = await updateCommunityPost(community.id, postId, {
         content: editDraft.trim(),
       });
-      setPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
+      updateFeedPosts((prev) => prev.map((p) => (p.id === postId ? updated : p)));
       setEditingPostId(null);
       setEditDraft("");
     } catch (err) {
@@ -271,8 +269,7 @@ export function CommunityFeed({
     setActionError("");
     try {
       await updateCommunityPost(community.id, post.id, { isPinned: !post.isPinned });
-      setLoadState("loading");
-      setReloadTick((n) => n + 1);
+      void feedQuery.refetch();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not update pin status.");
     }
@@ -283,7 +280,7 @@ export function CommunityFeed({
     setActionError("");
     try {
       await deleteCommunityPost(community.id, postId);
-      setPosts((prev) => prev.filter((p) => p.id !== postId));
+      updateFeedPosts((prev) => prev.filter((p) => p.id !== postId));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Could not delete post.");
     }
@@ -297,7 +294,7 @@ export function CommunityFeed({
       const created = await createPostComment(community.id, commentTarget.id, commentText.trim());
       setComments((prev) => [...prev, created]);
       setCommentText("");
-      setPosts((prev) =>
+      updateFeedPosts((prev) =>
         prev.map((p) =>
           p.id === commentTarget.id ? { ...p, commentCount: p.commentCount + 1 } : p
         )
@@ -314,7 +311,7 @@ export function CommunityFeed({
     try {
       await deletePostComment(community.id, commentTarget.id, commentId);
       setComments((prev) => prev.filter((c) => c.id !== commentId));
-      setPosts((prev) =>
+      updateFeedPosts((prev) =>
         prev.map((p) =>
           p.id === commentTarget.id
             ? { ...p, commentCount: Math.max(0, p.commentCount - 1) }
@@ -467,9 +464,7 @@ export function CommunityFeed({
             variant="secondary"
             size="sm"
             onClick={() => {
-              setError("");
-              setLoadState("loading");
-              setReloadTick((n) => n + 1);
+              void feedQuery.refetch();
             }}
           >
             <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />

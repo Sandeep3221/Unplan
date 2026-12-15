@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import localFont from "next/font/local";
 import { MotionProvider } from "@/components/ui/motion-primitives";
 import { ServiceWorkerRegistration } from "@/components/layout/service-worker-registration";
+import { AppSessionProvider } from "@/components/features/app-session";
 import "./globals.css";
 
 const plusJakarta = localFont({
@@ -44,7 +45,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en" className={`${plusJakarta.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <body>
         <ServiceWorkerRegistration />
-        <MotionProvider>{children}</MotionProvider>
+        <MotionProvider>
+          <AppSessionProvider>{children}</AppSessionProvider>
+        </MotionProvider>
       </body>
     </html>
   );

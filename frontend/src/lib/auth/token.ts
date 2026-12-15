@@ -44,6 +44,9 @@ export function announceAuthSessionChange() {
 export function setBearerIdentity(userId?: string) {
   if (identity === userId) return;
   identity = userId;
+  if (userId && cached && cached.expiresAt > Date.now() && readClaims(cached.value)?.sub === userId) {
+    return;
+  }
   clearBearerToken();
 }
 

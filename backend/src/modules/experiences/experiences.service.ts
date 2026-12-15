@@ -631,14 +631,23 @@ export async function listHostExperiences(
   query: HostExperiencesQuery
 ) {
   const now = new Date();
+  const { lifecycle } = query;
+  const statusFilter: Prisma.ExperienceWhereInput =
+    lifecycle === "draft"
+      ? { status: "DRAFT" }
+      : lifecycle === "cancelled"
+        ? { status: "CANCELLED" }
+        : lifecycle === "all"
+          ? {}
+          : { status: "PUBLISHED" };
+
   const rows = await db.experience.findMany({
-    where: { hostId },
+    where: { hostId, ...statusFilter },
     include: experienceInclude,
     orderBy: [{ updatedAt: "desc" }],
   });
 
   const mapped = rows.map((row) => toHostDto(row, now));
-  const { lifecycle } = query;
   if (lifecycle === "all") return mapped;
 
   const targetState: Record<Exclude<HostExperiencesQuery["lifecycle"], "all">, TemporalState> = {
