@@ -1,5 +1,6 @@
-﻿import { apiBaseUrl, apiRootUrl } from "@/lib/api";
-import { authClient } from "@/lib/auth/client";
+import { apiBaseUrl, apiRootUrl } from "@/lib/api";
+import { apiFetch, ApiError, notifyAccountAccessLost, notifyMemberAccessChanged } from "@/lib/api-client";
+import { getBearerToken, rejectBearerToken } from "@/lib/auth/token";
 import type {
   CategoryOption,
   ExperienceListResponse,
@@ -20,73 +21,35 @@ import type {
 } from "@/types/experience";
 
 export { resolveApiMediaUrl } from "@/lib/api";
-
-export async function getBearerToken(): Promise<string> {
-  const { data, error } = await authClient.token();
-  const token = data?.token;
-  if (error || !token || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
-    throw Error("Your session is unavailable. Please sign in again.");
-  }
-  return token;
-}
-
-export async function tryGetBearerToken(): Promise<string | null> {
-  try {
-    const { data, error } = await authClient.token();
-    const token = data?.token;
-    if (error || !token || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) return null;
-    return token;
-  } catch {
-    return null;
-  }
-}
+export { tryGetBearerToken } from "@/lib/auth/token";
 
 export async function requestJson<T>(
   path: string,
   options: RequestInit = {},
   authMode: "none" | "required" | "optional" = "none"
 ): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (authMode === "required") {
-    headers.Authorization = "Bearer " + (await getBearerToken());
-  } else if (authMode === "optional") {
-    const token = await tryGetBearerToken();
-    if (token) headers.Authorization = "Bearer " + token;
-  }
-  if (options.body && !(options.body instanceof FormData)) {
-    headers["Content-Type"] = "application/json";
-  }
-
-  const response = await fetch(apiBaseUrl + path, {
-    ...options,
-    cache: "no-store",
-    credentials: "omit",
-    redirect: "error",
-    headers: {
-      ...headers,
-      ...(options.headers as Record<string, string> | undefined),
-    },
-  });
+  const response = await apiFetch(apiBaseUrl + path, options, authMode);
 
   const payload = (await response.json().catch(() => null)) as
     | { success: true; data: T }
-    | { success: false; error?: { message?: string } }
+    | { success: false; error?: { code?: string; message?: string } }
     | null;
 
   if (!response.ok || !payload || !payload.success) {
-    const message =
-      payload && "error" in payload ? payload.error?.message : undefined;
-    throw Error(message ?? "Request failed. Please try again.");
+    const error = payload && "error" in payload ? payload.error : undefined;
+    notifyAccountAccessLost(error?.code);
+    throw new ApiError(error?.message ?? "Request failed. Please try again.", response.status, error?.code);
   }
+  if (options.method && options.method !== "GET") notifyMemberAccessChanged(path);
   return payload.data;
 }
 
-export function getCategories(): Promise<CategoryOption[]> {
-  return requestJson<CategoryOption[]>("/categories");
+export function getCategories(signal?: AbortSignal): Promise<CategoryOption[]> {
+  return requestJson<CategoryOption[]>("/categories", { signal });
 }
 
-export function getPublicLocations(): Promise<LocationOption[]> {
-  return requestJson<LocationOption[]>("/locations");
+export function getPublicLocations(signal?: AbortSignal): Promise<LocationOption[]> {
+  return requestJson<LocationOption[]>("/locations", { signal });
 }
 
 export interface DiscoverFilters {
@@ -104,7 +67,8 @@ export interface DiscoverFilters {
 
 export function listPublicExperiences(
   filters: DiscoverFilters = {},
-  includeAuth = false
+  includeAuth = false,
+  signal?: AbortSignal,
 ): Promise<ExperienceListResponse> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
@@ -115,18 +79,19 @@ export function listPublicExperiences(
   const query = params.toString();
   return requestJson<ExperienceListResponse>(
     "/experiences" + (query ? `?${query}` : ""),
-    {},
+    { signal },
     includeAuth ? "optional" : "none"
   );
 }
 
 export function getPublicExperienceBySlug(
   slug: string,
-  includeAuth = false
+  includeAuth = false,
+  signal?: AbortSignal,
 ): Promise<PublicExperience> {
   return requestJson<PublicExperience>(
     "/experiences/" + encodeURIComponent(slug),
-    {},
+    { signal },
     includeAuth ? "optional" : "none"
   );
 }
@@ -143,19 +108,19 @@ export function getPublicUserProfile(
 }
 
 export function listMyExperiences(
-  lifecycle: HostLifecycleFilter = "all"
+  lifecycle: HostLifecycleFilter = "all", signal?: AbortSignal
 ): Promise<HostExperience[]> {
   return requestJson<HostExperience[]>(
     "/account/experiences?lifecycle=" + encodeURIComponent(lifecycle),
-    {},
+    { signal },
     "required"
   );
 }
 
-export function getMyExperience(id: string): Promise<HostExperience> {
+export function getMyExperience(id: string, signal?: AbortSignal): Promise<HostExperience> {
   return requestJson<HostExperience>(
     "/account/experiences/" + encodeURIComponent(id),
-    {},
+    { signal },
     "required"
   );
 }
@@ -213,10 +178,10 @@ export function removeExperienceCover(id: string): Promise<HostExperience> {
 
 // Participation & Bookmarks
 
-export function getMyParticipation(id: string): Promise<ParticipationStatusResponse> {
+export function getMyParticipation(id: string, signal?: AbortSignal): Promise<ParticipationStatusResponse> {
   return requestJson<ParticipationStatusResponse>(
     `/experiences/${encodeURIComponent(id)}/participation`,
-    {},
+    { signal },
     "required"
   );
 }
@@ -269,19 +234,20 @@ export function unsaveExperience(id: string): Promise<{ saved: boolean; experien
 
 export function listMyParticipations(
   view: "going" | "requests" | "all" = "all",
-  page = 1
+  page = 1,
+  signal?: AbortSignal,
 ): Promise<MyParticipationsResponse> {
   return requestJson<MyParticipationsResponse>(
     `/account/participations?view=${encodeURIComponent(view)}&page=${page}&limit=12`,
-    {},
+    { signal },
     "required"
   );
 }
 
-export function listSavedExperiences(page = 1): Promise<SavedExperiencesResponse> {
+export function listSavedExperiences(page = 1, signal?: AbortSignal): Promise<SavedExperiencesResponse> {
   return requestJson<SavedExperiencesResponse>(
     `/account/saved-experiences?page=${page}&limit=12`,
-    {},
+    { signal },
     "required"
   );
 }
@@ -331,21 +297,22 @@ export function removeParticipant(
   );
 }
 
-export async function fetchAuthorizedApiBlobUrl(apiPath: string): Promise<string> {
-  const token = await getBearerToken();
+export async function fetchAuthorizedApiBlobUrl(apiPath: string, signal?: AbortSignal): Promise<string> {
+  if (!apiPath.startsWith("/") || apiPath.startsWith("//") || apiPath.includes("\\")) throw Error("Image is unavailable.");
   const resolved = apiPath.startsWith("/api/v1") ? apiRootUrl + apiPath : apiBaseUrl + apiPath;
-  const response = await fetch(resolved, {
-    cache: "no-store",
-    credentials: "omit",
-    headers: { Authorization: "Bearer " + token },
-  });
-  if (!response.ok) throw Error("Image is unavailable.");
+  const response = await apiFetch(resolved, { signal });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null);
+    notifyAccountAccessLost(payload?.error?.code);
+    throw new ApiError("Image is unavailable.", response.status, payload?.error?.code);
+  }
   const blob = await response.blob();
+  signal?.throwIfAborted();
   return URL.createObjectURL(blob);
 }
 
-export async function fetchAuthorizedCoverBlobUrl(id: string): Promise<string> {
-  return fetchAuthorizedApiBlobUrl(`/experiences/${encodeURIComponent(id)}/cover`.replace(/^\/experiences/, "/account/experiences"));
+export async function fetchAuthorizedCoverBlobUrl(id: string, signal?: AbortSignal): Promise<string> {
+  return fetchAuthorizedApiBlobUrl(`/account/experiences/${encodeURIComponent(id)}/cover`, signal);
 }
 
 export async function uploadExperienceCover(
@@ -372,13 +339,15 @@ export async function uploadExperienceCover(
       try {
         const payload = JSON.parse(xhr.responseText) as
           | { success: true; data: HostExperience }
-          | { success: false; error?: { message?: string } };
+          | { success: false; error?: { code?: string; message?: string } };
+        if (xhr.status === 401) rejectBearerToken(token, true);
         if (xhr.status >= 200 && xhr.status < 300 && payload.success) {
+          notifyMemberAccessChanged(`/experiences/${id}/cover`);
           resolve(payload.data);
           return;
         }
-        const message =
-          "error" in payload ? payload.error?.message : undefined;
+        const message = "error" in payload ? payload.error?.message : undefined;
+        if ("error" in payload) notifyAccountAccessLost(payload.error?.code);
         reject(Error(message ?? "Cover upload failed."));
       } catch {
         reject(Error("Cover upload failed."));

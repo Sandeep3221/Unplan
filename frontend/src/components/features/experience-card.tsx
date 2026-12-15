@@ -125,6 +125,8 @@ export function LiveExperienceCard({
           {coverUrl && experience.community?.visibility === "PRIVATE" ? (
             <AuthorizedMediaImage
               apiPath={experience.coverImage?.url}
+              revision={experience.coverImage?.id}
+              priority={eager}
               alt=""
               sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
               className="object-cover"

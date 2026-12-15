@@ -4,7 +4,9 @@ import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { categoriesQuery, discoveryFreshMs, hasPrivateDiscoveryData, locationsQuery, memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowCounterClockwise,
@@ -22,13 +24,10 @@ import { CommunityCard } from "@/components/features/community-card";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { InterestIcon } from "@/lib/interests";
 import { listCommunities, listMyCommunities } from "@/services/communities";
-import { getCategories, getPublicLocations, resolveApiMediaUrl } from "@/services/experiences";
+import { resolveApiMediaUrl } from "@/services/experiences";
 import type {
-  CommunitySummary,
   CommunityVisibility,
-  MyCommunityItem,
 } from "@/types/community";
-import type { CategoryOption, LocationOption } from "@/types/experience";
 import type { Profile } from "@/types/profile";
 
 type LoadState = "loading" | "error" | "success";
@@ -49,8 +48,9 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
   const defaultTownId = profile.location?.id ?? "";
 
   const [tab, setTab] = useState<TopTab>("discover");
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [locations, setLocations] = useState<LocationOption[]>([]);
+  const { data: categories = [] } = useQuery(categoriesQuery);
+  const { data: locations = [] } = useQuery(locationsQuery);
+  const identity = useMemberIdentity();
 
   // Discover state
   const [locationId, setLocationId] = useState(defaultTownId);
@@ -64,131 +64,45 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
   const [draftVisibility, setDraftVisibility] = useState<CommunityVisibility | "">("");
   const [draftSort, setDraftSort] = useState<SortValue>("members");
 
-  const [discoverItems, setDiscoverItems] = useState<CommunitySummary[]>([]);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [discoverState, setDiscoverState] = useState<LoadState>("loading");
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [discoverError, setDiscoverError] = useState("");
-  const [discoverTick, setDiscoverTick] = useState(0);
-
-  // My communities state
   const [mineFilter, setMineFilter] = useState<MineFilter>("all");
-  const [mineItems, setMineItems] = useState<MyCommunityItem[]>([]);
-  const [mineState, setMineState] = useState<LoadState>("loading");
-  const [mineError, setMineError] = useState("");
-  const [mineTick, setMineTick] = useState(0);
 
   useEffect(() => {
-    let active = true;
-    Promise.all([getCategories(), getPublicLocations()])
-      .then(([cats, locs]) => {
-        if (!active) return;
-        setCategories(cats);
-        setLocations(locs);
-      })
-      .catch(() => {
-        // Non-blocking catalog metadata
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const query = searchInput.trim();
-    if (query === searchQuery) return;
-    const timer = setTimeout(() => {
-      setDiscoverState("loading");
-      setSearchQuery(query);
-    }, 260);
+    const timer = setTimeout(() => setSearchQuery(searchInput.trim()), 260);
     return () => clearTimeout(timer);
-  }, [searchInput, searchQuery]);
+  }, [searchInput]);
 
-  useEffect(() => {
-    if (tab !== "discover") return;
-    let active = true;
-    listCommunities(
-      {
-        locationId: locationId || undefined,
-        category: categorySlug || undefined,
-        visibility: visibility || undefined,
-        q: searchQuery || undefined,
-        sort,
-        page: 1,
-        limit: 12,
-      },
-      true
-    )
-      .then((res) => {
-        if (!active) return;
-        setDiscoverItems(res.items);
-        setPage(res.pagination.page);
-        setTotal(res.pagination.total);
-        setHasMore(res.pagination.hasMore);
-        setDiscoverError("");
-        setDiscoverState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setDiscoverItems([]);
-        setDiscoverError(err instanceof Error ? err.message : "Could not load communities.");
-        setDiscoverState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [tab, locationId, categorySlug, visibility, sort, searchQuery, discoverTick]);
+  const filters = { locationId, category: categorySlug, visibility, q: searchQuery, sort };
+  const discover = useInfiniteQuery({
+    queryKey: memberKey(identity, "clubs", filters),
+    queryFn: ({ pageParam, signal }) => listCommunities({ ...filters, page: pageParam, limit: 12 }, true, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last) => last.pagination.hasMore ? last.pagination.page + 1 : undefined,
+    staleTime: discoveryFreshMs,
+    enabled: tab === "discover",
+    meta: { mixedAccess: true },
+    refetchOnWindowFocus: (query) => hasPrivateDiscoveryData(query) ? "always" : true,
+    refetchInterval: (query) => hasPrivateDiscoveryData(query) ? 30_000 : false,
+  });
+  const mine = useQuery({
+    ...restrictedQuery,
+    queryKey: memberKey(identity, "my-clubs", mineFilter),
+    queryFn: ({ signal }) => listMyCommunities(mineFilter, signal),
+    enabled: tab === "mine",
+  });
+  const discoverItems = discover.data?.pages.flatMap((page) => page.items) ?? [];
+  const total = discover.data?.pages[0]?.pagination.total ?? 0;
+  const hasMore = discover.hasNextPage;
+  const loadingMore = discover.isFetchingNextPage;
+  const discoverError = discover.error?.message ?? "";
+  const discoverState: LoadState = discover.isPending || (discover.isError && discover.isFetching && !discover.data) ? "loading" :
+    discover.isError && (!discover.data || (discover.isRefetchError && discoverItems.some((item) => item.visibility === "PRIVATE"))) ? "error" : "success";
+  const mineItems = mine.data ?? [];
+  const mineError = mine.error?.message ?? "";
+  const mineState: LoadState = mine.isFetching || mine.isPending ? "loading" : mine.isError ? "error" : "success";
 
-  useEffect(() => {
-    if (tab !== "mine") return;
-    let active = true;
-    listMyCommunities(mineFilter)
-      .then((items) => {
-        if (!active) return;
-        setMineItems(items);
-        setMineError("");
-        setMineState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setMineItems([]);
-        setMineError(err instanceof Error ? err.message : "Could not load your communities.");
-        setMineState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [tab, mineFilter, mineTick]);
-
-  const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      const res = await listCommunities(
-        {
-          locationId: locationId || undefined,
-          category: categorySlug || undefined,
-          visibility: visibility || undefined,
-          q: searchQuery || undefined,
-          sort,
-          page: page + 1,
-          limit: 12,
-        },
-        true
-      );
-      setDiscoverItems((prev) => [...prev, ...res.items]);
-      setPage(res.pagination.page);
-      setTotal(res.pagination.total);
-      setHasMore(res.pagination.hasMore);
-    } catch (err) {
-      setDiscoverError(err instanceof Error ? err.message : "Unable to load more communities.");
-      setDiscoverState("error");
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [loadingMore, hasMore, locationId, categorySlug, visibility, sort, searchQuery, page]);
+  function loadMore() {
+    if (!discover.isFetching) void discover.fetchNextPage({ cancelRefetch: false });
+  }
 
   function openFilterSheet() {
     setDraftLocationId(locationId);
@@ -198,7 +112,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
   }
 
   function applyFilterSheet() {
-    if (locationId !== draftLocationId || visibility !== draftVisibility || sort !== draftSort) setDiscoverState("loading");
     setLocationId(draftLocationId);
     setVisibility(draftVisibility);
     setSort(draftSort);
@@ -206,7 +119,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
   }
 
   function resetDiscoverFilters() {
-    setDiscoverState("loading");
     setLocationId("");
     setCategorySlug("");
     setVisibility("");
@@ -250,7 +162,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
           aria-selected={tab === "discover"}
           onClick={() => {
             if (tab !== "discover") {
-              setDiscoverState("loading");
               setTab("discover");
             }
           }}
@@ -275,7 +186,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
           aria-selected={tab === "mine"}
           onClick={() => {
             if (tab !== "mine") {
-              setMineState("loading");
               setTab("mine");
             }
           }}
@@ -322,7 +232,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                     type="button"
                     aria-label="Clear search"
                     onClick={() => {
-                      if (searchQuery) setDiscoverState("loading");
                       setSearchInput("");
                       setSearchQuery("");
                     }}
@@ -354,7 +263,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                 aria-label="Town"
                 value={locationId}
                 onChange={(e) => {
-                  setDiscoverState("loading");
                   setLocationId(e.target.value);
                 }}
                 className="h-10 max-w-40 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)]"
@@ -371,7 +279,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                 aria-label="Visibility"
                 value={visibility}
                 onChange={(e) => {
-                  setDiscoverState("loading");
                   setVisibility(e.target.value as CommunityVisibility | "");
                 }}
                 className="h-10 max-w-40 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)]"
@@ -385,7 +292,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                 aria-label="Sort communities"
                 value={sort}
                 onChange={(e) => {
-                  setDiscoverState("loading");
                   setSort(e.target.value as SortValue);
                 }}
                 className="h-10 max-w-40 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)]"
@@ -402,7 +308,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
               <button
                 type="button"
                 onClick={() => {
-                  if (categorySlug) setDiscoverState("loading");
                   setCategorySlug("");
                 }}
                 className={`inline-flex min-h-11 shrink-0 snap-start items-center focus-visible:outline-offset-[-2px] rounded-lg px-2.5 text-sm font-semibold transition-colors ${
@@ -420,7 +325,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                     key={cat.id}
                     type="button"
                     onClick={() => {
-                      setDiscoverState("loading");
                       setCategorySlug(active ? "" : cat.slug);
                     }}
                     className={`inline-flex min-h-11 shrink-0 snap-start items-center focus-visible:outline-offset-[-2px] gap-1.5 rounded-lg px-2.5 text-sm font-semibold transition-colors ${
@@ -473,9 +377,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  setDiscoverError("");
-                  setDiscoverState("loading");
-                  setDiscoverTick((n) => n + 1);
+                  void discover.refetch();
                 }}
               >
                 <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
@@ -539,6 +441,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                 ))}
               </div>
 
+              {discover.isFetchNextPageError && <p role="alert" className="text-sm text-[var(--danger)]">{discoverError}</p>}
               {hasMore && (
                 <div className="flex justify-center pt-2">
                   <Button
@@ -569,7 +472,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                   type="button"
                   onClick={() => {
                     if (f.id !== mineFilter) {
-                      setMineState("loading");
                       setMineFilter(f.id);
                     }
                   }}
@@ -616,9 +518,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  setMineError("");
-                  setMineState("loading");
-                  setMineTick((n) => n + 1);
+                  void mine.refetch();
                 }}
               >
                 <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
@@ -643,7 +543,6 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                   variant="secondary"
                   size="md"
                   onClick={() => {
-                    setDiscoverState("loading");
                     setTab("discover");
                   }}
                 >

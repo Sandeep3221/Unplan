@@ -2,7 +2,7 @@
 
 ## Session and API Boundaries
 
-Next.js proxies the official Neon managed Better Auth SDK through `/api/auth/[...path]`. The provider owns password storage, Google OAuth, email verification, and recovery. Browser sessions use provider-managed cookies. Protected routes run through the SDK proxy and server-side session checks (`src/app/(member)/layout.tsx`). Client requests retrieve short-lived JWTs on demand via `authClient.token()` and send them to Express as bearer tokens.
+Next.js proxies the official Neon managed Better Auth SDK through `/api/auth/[...path]`. The provider owns password storage, Google OAuth, email verification, and recovery. Browser sessions use provider-managed cookies. Protected routes run through the SDK proxy and server-side session checks (`src/app/(member)/layout.tsx`). Client requests use the dedicated `authClient.token()` endpoint through an expiry-aware in-memory manager. The browser reads expiry and subject to schedule refresh and check cache ownership. Express independently verifies the JWT. A rejected JWT may be refreshed for one GET or HEAD retry. Mutations require a new explicit attempt.
 
 Express retrieves branch signing keys from `<NEON_AUTH_BASE_URL>/.well-known/jwks.json`, accepts `EdDSA` JWTs, requires `exp` and `sub`, and verifies `issuer` and `audience`. Only verified-email active accounts can synchronize a profile, and completed onboarding is enforced before creating or managing experiences.
 
@@ -64,3 +64,9 @@ Express retrieves branch signing keys from `<NEON_AUTH_BASE_URL>/.well-known/jwk
 - Next.js applies a per-response script nonce, an explicit connection allowlist, frame blocking and no-store page delivery. Style attributes remain allowed for existing layout and motion. Express varies on Authorization and uses private no-store for mutable content.
 - OAuth and logout are provider-managed. The application checks local suspension at authorization time. Already minted JWTs can remain cryptographically valid through their expiration.
 - See [Deployment](DEPLOYMENT.md) for operator handling of historical templates, privacy controls, restore and incident response.
+
+## Member cache and media lifecycle
+
+Member query caches are scoped to the authenticated session and keyed by user ID. Logout and identity changes clear them. An account suspension, block or membership operation invalidates affected data. Inbox and notification reads reconcile through Express. Mixed discovery caches discard private results on departure, and protected lists and meeting details require an authenticated load when entered again.
+
+Authorized images use bearer requests and ephemeral object URLs. An image starts loading near the viewport unless it is explicitly prioritized. Overlapping mounts for the same image share a request and object URL while in use. The final unmount cancels the request or revokes the URL.

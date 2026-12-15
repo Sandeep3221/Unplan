@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   CalendarBlank,
@@ -24,10 +24,9 @@ import {
 import { Brand } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button, buttonClasses } from "@/components/ui/button";
-import { authClient } from "@/lib/auth/client";
-import { closeRealtimeClient } from "@/lib/realtime/client";
+import { signOutMember } from "@/components/features/member-session";
+import { MemberAccess, useMemberProfile } from "@/hooks/member-queries";
 import { Modal } from "@/components/ui/modal";
-import { account } from "@/services/account";
 import type { PlatformRole, Profile } from "@/types/profile";
 
 const ROLE_RANK: Record<PlatformRole, number> = {
@@ -81,39 +80,20 @@ export function AdminShell({
   children: ReactNode;
 }) {
   const pathname = usePathname();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [state, setState] = useState<"loading" | "denied" | "ready">("loading");
-  const [errorMsg, setErrorMsg] = useState("");
+  const access = useContext(MemberAccess);
+  const query = useMemberProfile(!access);
+  const profile = access ? undefined : query.data;
+  const state = access || query.isError ? "denied" : query.isPending ? "loading" : "ready";
+  const [logoutError, setLogoutError] = useState("");
+  const errorMsg = logoutError || query.error?.message || (access === "ACCOUNT_INACTIVE" ? "Account is inactive." : "Staff platform role is required to open the admin console.");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    account<Profile>("/me")
-      .then((data) => {
-        if (!active) return;
-        if (!data.role || data.role === "USER") {
-          setErrorMsg("Staff platform role is required to open the admin console.");
-          setState("denied");
-          return;
-        }
-        setProfile(data);
-        setState("ready");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setErrorMsg(err instanceof Error ? err.message : "Unable to verify staff session.");
-        setState("denied");
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
   async function handleSignOut() {
-    closeRealtimeClient();
-    await authClient.signOut();
-    location.replace("/");
+    try {
+      await signOutMember();
+    } catch (error) {
+      setLogoutError((error as Error).message);
+    }
   }
 
   if (state === "loading") {

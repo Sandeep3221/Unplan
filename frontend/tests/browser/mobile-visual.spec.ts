@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { installMobileFixtures } from "./mobile-fixtures";
 
 const capture = process.env.UNPLAN_VISUAL_CAPTURE;
+const captureDirectory = process.env.UNPLAN_VISUAL_OUTPUT ?? "test-results/phase-9g";
 const title = "Sunday cycle ride through the Mahananda forest";
 
 async function expectNoPageOverflow(page: Page) {
@@ -19,7 +20,7 @@ async function screenshot(page: Page, name: string) {
     await Promise.all([...document.images].filter((img) => img.loading !== "lazy" || img.getBoundingClientRect().top < innerHeight)
       .map((img) => img.decode().catch(() => {})));
   });
-  await page.screenshot({ path: `test-results/phase-9g/${capture}/${name}.png`, caret: "initial" });
+  await page.screenshot({ path: `${captureDirectory}/${capture}/${name}.png`, caret: "initial" });
 }
 
 async function verifyHeader(page: Page, width: number) {

@@ -88,7 +88,14 @@ test("messaging engine enforces direct requests, idempotency, read cursors, grou
   const socket = new PGLiteSocketServer({ db: pg, host: "127.0.0.1", port: 0 });
   await socket.start();
   const databaseUrl = "postgresql://postgres@" + socket.getServerConn() + "/postgres";
-  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl, max: 1 }) });
+  const db = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: databaseUrl, max: 1 }),
+    log: [{ emit: "event", level: "query" }],
+  });
+  let reads: { query: string; params: string }[] | null = null;
+  db.$on("query", (query) => {
+    if (/^\s*(SELECT|WITH)\b/i.test(query.query)) reads?.push(query);
+  });
 
   const key = await generateKeyPair("EdDSA");
   const jwk = { ...(await exportJWK(key.publicKey)), alg: "EdDSA", kid: "msg-test" };
@@ -233,6 +240,7 @@ test("messaging engine enforces direct requests, idempotency, read cursors, grou
     );
 
     // Bob sees 1 unread message + 1 pending request
+    reads = [];
     const bobUnread1 = await readData<{ unreadMessages: number; pendingRequests: number }>(
       await fetch(`${apiBase}/account/conversations/unread-count`, {
         headers: { Authorization: `Bearer ${bob.token}` },
@@ -240,6 +248,25 @@ test("messaging engine enforces direct requests, idempotency, read cursors, grou
     );
     assert.equal(bobUnread1.unreadMessages, 1);
     assert.equal(bobUnread1.pendingRequests, 1);
+    assert.equal(reads.length, 2);
+    const unreadSql = reads.find(({ query }) => query.includes("WITH accessible"));
+    assert.ok(unreadSql);
+    reads = null;
+    if (process.env.UNPLAN_EXPLAIN_FIXTURE === "1") {
+      const plan = await pg.query<{ "QUERY PLAN": string }>(
+        "EXPLAIN (ANALYZE, BUFFERS) " + unreadSql.query, JSON.parse(unreadSql.params),
+      );
+      console.log(plan.rows.map((row) => row["QUERY PLAN"]).join("\n"));
+    }
+
+    reads = [];
+    const currentProfile = await fetch(`${apiBase}/account/me`, { headers: { Authorization: `Bearer ${bob.token}` } });
+    assert.equal(currentProfile.status, 200);
+    const profilePayload = await readData<{ id?: string; onboardingComplete: boolean }>(currentProfile);
+    assert.equal(profilePayload.onboardingComplete, true);
+    assert.equal(profilePayload.id, undefined);
+    assert.equal(reads.filter(({ query }) => query.includes('FROM "public"."User"')).length, 1);
+    reads = null;
 
     // Bob accepts request
     const acceptRes = await fetch(`${apiBase}/conversations/${conv1.id}/accept`, {
@@ -323,6 +350,19 @@ test("messaging engine enforces direct requests, idempotency, read cursors, grou
     assert.equal(edited.content, "Count me in! Updated route note.");
     assert.ok(edited.editedAt);
 
+    async function readChanges(since: string) {
+      const query = new URLSearchParams({ afterSeq: "2", changedSince: since });
+      const response = await fetch(`${apiBase}/conversations/${conv1.id}/messages?${query}`, {
+        headers: { Authorization: `Bearer ${alice.token}` },
+      });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+      return readData<{ hasMoreChanges: boolean; items: { id: string; isDeleted: boolean; content: string | null }[] }>(response);
+    }
+    const changed = await readChanges(edited.editedAt);
+    assert.equal(changed.hasMoreChanges, false);
+    assert.deepEqual(changed.items.map(({ id, content }) => ({ id, content })), [{ id: msg2.id, content: edited.content }]);
+
     // Mark read monotonically: mark seq 2, then try moving backwards to seq 1 -> stays 2
     const readForward = await readData<{ lastReadSeq: number }>(
       await fetch(`${apiBase}/conversations/${conv1.id}/read`, {
@@ -353,6 +393,8 @@ test("messaging engine enforces direct requests, idempotency, read cursors, grou
     assert.equal(delRes.isDeleted, true);
     assert.equal(delRes.content, null);
     assert.equal(delRes.attachments.length, 0);
+    const deleted = await readChanges(edited.editedAt);
+    assert.deepEqual(deleted.items.map(({ id, isDeleted }) => ({ id, isDeleted })), [{ id: msg2.id, isDeleted: true }]);
     assert.equal(storageMap.size, storageBeforeDel - 1);
 
     // 3. Realtime descriptor authorization + fallback when unconfigured

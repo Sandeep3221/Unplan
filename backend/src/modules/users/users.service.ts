@@ -15,15 +15,20 @@ const profileFields = {
 
 export async function syncIdentity(db: PrismaClient, identity: Identity) {
   const existing = await db.user.findUnique({
-    where: { neonIdentityId: identity.sub }, select: { id: true, email: true, status: true, role: true },
+    where: { neonIdentityId: identity.sub },
+    select: { id: true, email: true, status: true, role: true, onboardingComplete: true },
   });
   if (existing && (existing.email === identity.email || existing.status !== "ACTIVE")) return existing;
   return db.user.upsert({
     where: { neonIdentityId: identity.sub },
     create: { neonIdentityId: identity.sub, email: identity.email },
     update: { email: identity.email },
-    select: { id: true, status: true, role: true },
+    select: { id: true, status: true, role: true, onboardingComplete: true },
   });
+}
+
+export function readProfileByIdentity(db: PrismaClient, identityId: string) {
+  return db.user.findUnique({ where: { neonIdentityId: identityId }, select: { id: true, ...profileFields } });
 }
 
 export function readProfile(db: PrismaClient, userId: string) {

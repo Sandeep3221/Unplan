@@ -4,7 +4,7 @@ import type {
   PrismaClient,
 } from "../../generated/prisma/client.ts";
 import { AppError } from "../../lib/http-error.ts";
-import { processCoverImage } from "../../lib/image.ts";
+import { processImage } from "../../lib/image.ts";
 import { buildCommunityPostMediaKey, type ObjectStorage } from "../../lib/storage.ts";
 import { recordNotificationEvent } from "../notifications/notifications.events.ts";
 import { assertNoActiveRestriction } from "../moderation/restrictions.ts";
@@ -402,7 +402,7 @@ export async function uploadPostMedia(
     throw new AppError(403, "FORBIDDEN", "Only the post author can attach a photo.");
   }
 
-  const processed = await processCoverImage(fileBuffer);
+  const processed = await processImage(fileBuffer, { outputMaxSide: 1600, label: "Post photo" });
   const newKey = buildCommunityPostMediaKey(communityId, postId, processed.extension);
   await storage.putObject(newKey, processed.buffer, processed.mimeType);
 

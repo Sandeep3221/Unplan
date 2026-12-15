@@ -114,6 +114,7 @@ export interface MessagesPageResponse {
   items: MessageItem[];
   hasMoreOlder: boolean;
   latestSeq: number;
+  hasMoreChanges?: boolean;
 }
 
 export interface StagedAttachmentResult {

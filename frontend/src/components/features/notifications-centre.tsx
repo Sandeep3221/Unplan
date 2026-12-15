@@ -3,40 +3,33 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowCounterClockwise,
   Bell,
   BellRinging,
-  CalendarBlank,
-  ChatCircleDots,
   Check,
   Checks,
-  Clock,
   GearSix,
-  Heart,
-  ShieldCheck,
   Trash,
-  UserCheck,
-  UsersThree,
   WarningCircle,
 } from "@phosphor-icons/react";
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
+import { useRealtimeStatus } from "@/hooks/member-realtime";
+import { NotificationTypeIcon } from "./notification-type-icon";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { formatChatDayLabel, formatChatRelativeTime } from "@/lib/date-time";
 import {
   notifyNotificationsUpdated,
-  subscribeNotificationsUpdated,
-  subscribeRealtimeSignal,
-  type SyncStatus,
 } from "@/lib/realtime/client";
 import {
   deleteNotification,
-  getNotificationsRealtime,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
 } from "@/services/notifications";
-import type { NotificationCategory, NotificationItem } from "@/types/notifications";
+import type { NotificationCategory, NotificationItem, NotificationsPageResponse } from "@/types/notifications";
 
 type LoadState = "loading" | "error" | "success";
 
@@ -50,25 +43,6 @@ const categoryFilters: { id: "ALL" | NotificationCategory; label: string }[] = [
   { id: "REMINDERS", label: "Reminders" },
   { id: "ACCOUNT", label: "Account" },
 ];
-
-export function NotificationTypeIcon({ category }: { category: NotificationCategory }) {
-  switch (category) {
-    case "EXPERIENCES":
-      return <CalendarBlank className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />;
-    case "PARTICIPATION":
-      return <UserCheck className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />;
-    case "COMMUNITIES":
-      return <UsersThree className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />;
-    case "SOCIAL":
-      return <Heart className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />;
-    case "MESSAGING":
-      return <ChatCircleDots className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />;
-    case "REMINDERS":
-      return <Clock className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />;
-    case "ACCOUNT":
-      return <ShieldCheck className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />;
-  }
-}
 
 function groupLabelForDate(isoString: string): "Today" | "Yesterday" | "Earlier" {
   const label = formatChatDayLabel(isoString);
@@ -86,94 +60,38 @@ export function NotificationsCentre() {
 
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [category, setCategory] = useState<"ALL" | NotificationCategory>("ALL");
-  const [loadState, setLoadState] = useState<LoadState>("loading");
-  const [error, setError] = useState("");
-  const [items, setItems] = useState<NotificationItem[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
   const [actionFeedback, setActionFeedback] = useState("");
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
-  const [reloadTick, setReloadTick] = useState(0);
-
+  const syncStatus = useRealtimeStatus("notifications");
+  const identity = useMemberIdentity();
+  const client = useQueryClient();
   const selectedCategory = category === "ALL" ? undefined : category;
+  const queryKey = memberKey(identity, "notifications", "list", filter, selectedCategory);
+  const notifications = useInfiniteQuery({
+    ...restrictedQuery, queryKey,
+    queryFn: ({ pageParam, signal }) => listNotifications({ filter, category: selectedCategory, beforeCursor: pageParam, limit: 25 }, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.hasMore ? last.nextCursor ?? undefined : undefined,
+  });
+  const items = useMemo(() => {
+    const byId = new Map(notifications.data?.pages.flatMap((page) => page.items.map((item) => [item.id, item] as const)));
+    return [...byId.values()];
+  }, [notifications.data]);
+  const hasMore = notifications.hasNextPage;
+  const loadingMore = notifications.isFetchingNextPage;
+  const error = notifications.error?.message ?? "";
+  const loadState: LoadState = notifications.isPending || (notifications.isFetching && !notifications.data) ? "loading" :
+    notifications.isError && !notifications.isFetchNextPageError ? "error" : "success";
 
-  useEffect(() => {
-    let active = true;
-    listNotifications({ filter, category: selectedCategory, limit: 25 })
-      .then((res) => {
-        if (!active) return;
-        setItems(res.items);
-        setNextCursor(res.nextCursor);
-        setHasMore(res.hasMore);
-        setError("");
-        setLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setItems([]);
-        setError(err instanceof Error ? err.message : "Could not load notifications.");
-        setLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [filter, selectedCategory, reloadTick]);
+  function handleLoadMore() {
+    if (!notifications.isFetching) void notifications.fetchNextPage({ cancelRefetch: false });
+  }
 
-  const refreshTop = useCallback(async () => {
-    const res = await listNotifications({ filter, category: selectedCategory, limit: 25 });
-    setItems((prev) => {
-      if (prev.length <= 25) {
-        setNextCursor(res.nextCursor);
-        setHasMore(res.hasMore);
-        return res.items;
-      }
-      const incomingIds = new Set(res.items.map((i) => i.id));
-      const older = prev.slice(25).filter((i) => !incomingIds.has(i.id));
-      return [...res.items, ...older];
+  async function updateItems(update: (items: NotificationItem[]) => NotificationItem[]) {
+    await client.cancelQueries({ queryKey, exact: true });
+    client.setQueryData<InfiniteData<NotificationsPageResponse>>(queryKey, (data) => data && {
+      ...data, pages: data.pages.map((page) => ({ ...page, items: update(page.items) })),
     });
-    setError("");
-    setLoadState("success");
-  }, [filter, selectedCategory]);
-
-  useEffect(() => {
-    const unsubLocal = subscribeNotificationsUpdated(() => {
-      void refreshTop().catch(() => {});
-    });
-    const unsubRt = subscribeRealtimeSignal({
-      fetchDescriptor: getNotificationsRealtime,
-      onSignal: refreshTop,
-      onStatusChange: setSyncStatus,
-      fallbackIntervalMs: 15_000,
-    });
-    return () => {
-      unsubLocal();
-      unsubRt();
-    };
-  }, [refreshTop]);
-
-  async function handleLoadMore() {
-    if (loadingMore || !hasMore || !nextCursor) return;
-    setLoadingMore(true);
-    try {
-      const res = await listNotifications({
-        filter,
-        category: selectedCategory,
-        beforeCursor: nextCursor,
-        limit: 25,
-      });
-      setItems((prev) => {
-        const seen = new Set(prev.map((p) => p.id));
-        return [...prev, ...res.items.filter((i) => !seen.has(i.id))];
-      });
-      setNextCursor(res.nextCursor);
-      setHasMore(res.hasMore);
-    } catch {
-      // Preserve loaded items
-    } finally {
-      setLoadingMore(false);
-    }
   }
 
   async function handleMarkRead(item: NotificationItem, navigate = false) {
@@ -181,7 +99,7 @@ export function NotificationsCentre() {
 
     if (!item.readAt) {
       const optimisticReadAt = new Date().toISOString();
-      setItems((prev) => {
+      await updateItems((prev) => {
         if (filter === "unread") {
           return prev.filter((n) => n.id !== item.id);
         }
@@ -191,15 +109,7 @@ export function NotificationsCentre() {
         await markNotificationRead(item.id);
         notifyNotificationsUpdated();
       } catch (err) {
-        setItems((prev) => {
-          const exists = prev.some((n) => n.id === item.id);
-          if (!exists && filter === "unread") {
-            return [item, ...prev].sort(
-              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-            );
-          }
-          return prev.map((n) => (n.id === item.id ? { ...n, readAt: null } : n));
-        });
+        void notifications.refetch();
         setActionFeedback(
           err instanceof Error ? err.message : "Could not update notification status."
         );
@@ -220,10 +130,9 @@ export function NotificationsCentre() {
     setMarkingAll(true);
     setActionFeedback("");
     const cutoff = items[0]?.createdAt ?? new Date().toISOString();
-    const prevSnapshot = items;
     const nowIso = new Date().toISOString();
 
-    setItems((prev) =>
+    await updateItems((prev) =>
       filter === "unread"
         ? []
         : prev.map((n) => (n.readAt ? n : { ...n, readAt: nowIso }))
@@ -233,7 +142,7 @@ export function NotificationsCentre() {
       await markAllNotificationsRead(cutoff);
       notifyNotificationsUpdated();
     } catch (err) {
-      setItems(prevSnapshot);
+      void notifications.refetch();
       setActionFeedback(err instanceof Error ? err.message : "Could not mark all as read.");
     } finally {
       setMarkingAll(false);
@@ -242,13 +151,12 @@ export function NotificationsCentre() {
 
   async function handleDelete(item: NotificationItem) {
     setActionFeedback("");
-    const prevSnapshot = items;
-    setItems((prev) => prev.filter((n) => n.id !== item.id));
+    await updateItems((prev) => prev.filter((n) => n.id !== item.id));
     try {
       await deleteNotification(item.id);
       notifyNotificationsUpdated();
     } catch (err) {
-      setItems(prevSnapshot);
+      void notifications.refetch();
       setActionFeedback(err instanceof Error ? err.message : "Could not remove notification.");
     }
   }
@@ -309,8 +217,6 @@ export function NotificationsCentre() {
                 aria-pressed={active}
                 onClick={() => {
                   if (filter !== t.id) {
-                    setLoadState("loading");
-                    setError("");
                     setFilter(t.id);
                   }
                 }}
@@ -353,8 +259,6 @@ export function NotificationsCentre() {
                 aria-pressed={active}
                 onClick={() => {
                   if (category !== c.id) {
-                    setLoadState("loading");
-                    setError("");
                     setCategory(c.id);
                   }
                 }}
@@ -410,9 +314,7 @@ export function NotificationsCentre() {
             variant="secondary"
             size="sm"
             onClick={() => {
-              setLoadState("loading");
-              setError("");
-              setReloadTick((n) => n + 1);
+              void notifications.refetch();
             }}
           >
             <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />

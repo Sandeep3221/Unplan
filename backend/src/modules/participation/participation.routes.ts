@@ -9,7 +9,7 @@ export function participationRouter(db: PrismaClient | undefined, authUrl?: stri
   const controller = createParticipationController(db);
 
   const activeGuards = requireActiveMember(db, authUrl);
-  const onboardedGuards = [...activeGuards, requireOnboardedMember(db)];
+  const onboardedGuards = [...activeGuards, requireOnboardedMember];
 
   const actionLimiter = createRateLimiter({
     windowMs: 60_000,

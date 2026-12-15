@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { categoriesQuery, discoveryFreshMs, hasPrivateDiscoveryData, locationsQuery, memberKey, updateDiscoveryBookmark, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowCounterClockwise,
@@ -19,16 +21,12 @@ import { InterestIcon } from "@/lib/interests";
 import { Modal } from "@/components/ui/modal";
 import { inputBaseClasses } from "@/components/ui/field";
 import {
-  getCategories,
-  getPublicLocations,
   listPublicExperiences,
   saveExperience,
   unsaveExperience,
 } from "@/services/experiences";
 import type {
-  CategoryOption,
   ExperienceType,
-  LocationOption,
   PublicExperience,
 } from "@/types/experience";
 import type { Profile } from "@/types/profile";
@@ -66,8 +64,10 @@ export function ExperienceBrowser({
   const reduce = useReducedMotion();
   const defaultTownId = mode === "discover" ? profile.location?.id ?? "" : "";
 
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [locations, setLocations] = useState<LocationOption[]>([]);
+  const { data: categories = [] } = useQuery(categoriesQuery);
+  const { data: locations = [] } = useQuery(locationsQuery);
+  const queryClient = useQueryClient();
+  const identity = useMemberIdentity();
 
   const [locationId, setLocationId] = useState(defaultTownId);
   const [categorySlug, setCategorySlug] = useState("");
@@ -84,116 +84,43 @@ export function ExperienceBrowser({
   const [draftTimeframe, setDraftTimeframe] = useState<TimeframeValue>("upcoming");
   const [draftSort, setDraftSort] = useState<SortValue>("upcoming");
 
-  const [items, setItems] = useState<PublicExperience[]>([]);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-
-  const [loadState, setLoadState] = useState<LoadState>("loading");
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState("");
   const [savingIds, setSavingIds] = useState<Record<string, boolean>>({});
-  const [error, setError] = useState("");
-  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
-    let active = true;
-    Promise.all([getCategories(), getPublicLocations()])
-      .then(([cats, locs]) => {
-        if (!active) return;
-        setCategories(cats);
-        setLocations(locs);
-      })
-      .catch(() => {
-        // Catalog failure does not hide main feed errors.
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const query = searchInput.trim();
-    if (query === searchQuery) return;
-    const timer = setTimeout(() => {
-      setMoreError("");
-      setLoadState("loading");
-      setSearchQuery(query);
-    }, 260);
+    const timer = setTimeout(() => setSearchQuery(searchInput.trim()), 260);
     return () => clearTimeout(timer);
-  }, [searchInput, searchQuery]);
+  }, [searchInput]);
 
-  useEffect(() => {
-    let active = true;
-    listPublicExperiences(
-      {
-        locationId: locationId || undefined,
-        category: categorySlug || undefined,
-        type: typeFilter || undefined,
-        q: searchQuery || undefined,
-        timeframe,
-        sort,
-        page: 1,
-        limit: 12,
-      },
-      true,
-    )
-      .then((res) => {
-        if (!active) return;
-        setItems(res.items);
-        setPage(res.pagination.page);
-        setTotal(res.pagination.total);
-        setHasMore(res.pagination.hasMore);
-        setError("");
-        setLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setItems([]);
-        setError(err instanceof Error ? err.message : "Unable to load experiences right now.");
-        setLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [locationId, categorySlug, typeFilter, searchQuery, timeframe, sort, reloadTick]);
+  const filters = { locationId, category: categorySlug, type: typeFilter, q: searchQuery, timeframe, sort };
+  const feed = useInfiniteQuery({
+    queryKey: memberKey(identity, "discover", filters),
+    queryFn: ({ pageParam, signal }) => listPublicExperiences({ ...filters, page: pageParam, limit: 12 }, true, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last) => last.pagination.hasMore ? last.pagination.page + 1 : undefined,
+    staleTime: discoveryFreshMs,
+    meta: { mixedAccess: true },
+    refetchOnWindowFocus: (query) => hasPrivateDiscoveryData(query) ? "always" : true,
+    refetchInterval: (query) => hasPrivateDiscoveryData(query) ? 30_000 : false,
+  });
+  const items = feed.data?.pages.flatMap((page) => page.items) ?? [];
+  const total = feed.data?.pages[0]?.pagination.total ?? 0;
+  const loadState: LoadState = feed.isPending || (feed.isError && feed.isFetching && !feed.data) ? "loading" :
+    feed.isError && (!feed.data || (feed.isRefetchError && items.some((item) => item.community?.visibility === "PRIVATE"))) ? "error" : "success";
+  const error = feed.error?.message ?? "";
+  const moreError = feed.isFetchNextPageError ? error : "";
+  const loadingMore = feed.isFetchingNextPage;
+  const hasMore = feed.hasNextPage;
 
-  const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    setMoreError("");
-    try {
-      const res = await listPublicExperiences(
-        {
-          locationId: locationId || undefined,
-          category: categorySlug || undefined,
-          type: typeFilter || undefined,
-          q: searchQuery || undefined,
-          timeframe,
-          sort,
-          page: page + 1,
-          limit: 12,
-        },
-        true,
-      );
-      setItems((prev) => [...prev, ...res.items]);
-      setPage(res.pagination.page);
-      setTotal(res.pagination.total);
-      setHasMore(res.pagination.hasMore);
-    } catch (err) {
-      setMoreError(err instanceof Error ? err.message : "Unable to load more plans.");
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [loadingMore, hasMore, locationId, categorySlug, typeFilter, searchQuery, timeframe, sort, page]);
+  function loadMore() {
+    if (!feed.isFetching) void feed.fetchNextPage({ cancelRefetch: false });
+  }
 
   async function handleToggleSave(experience: PublicExperience) {
     if (savingIds[experience.id]) return;
     const nextSaved = !experience.isSaved;
     setSavingIds((prev) => ({ ...prev, [experience.id]: true }));
-    setItems((prev) =>
-      prev.map((item) => (item.id === experience.id ? { ...item, isSaved: nextSaved } : item)),
-    );
+    await queryClient.cancelQueries({ queryKey: memberKey(identity, "discover"), predicate: (query) => Boolean(query.state.data) });
+    updateDiscoveryBookmark(queryClient, identity, experience.id, nextSaved);
     try {
       if (nextSaved) {
         await saveExperience(experience.id);
@@ -201,9 +128,7 @@ export function ExperienceBrowser({
         await unsaveExperience(experience.id);
       }
     } catch {
-      setItems((prev) =>
-        prev.map((item) => (item.id === experience.id ? { ...item, isSaved: !nextSaved } : item)),
-      );
+      updateDiscoveryBookmark(queryClient, identity, experience.id, !nextSaved);
     } finally {
       setSavingIds((prev) => {
         const next = { ...prev };
@@ -227,8 +152,6 @@ export function ExperienceBrowser({
       setSheetOpen(false);
       return;
     }
-    setMoreError("");
-    setLoadState("loading");
     setLocationId(draftLocationId);
     setTypeFilter(draftType);
     setTimeframe(draftTimeframe);
@@ -237,8 +160,6 @@ export function ExperienceBrowser({
   }
 
   function resetAllFilters() {
-    setMoreError("");
-    setLoadState("loading");
     setLocationId(defaultTownId);
     setCategorySlug("");
     setTypeFilter("");
@@ -330,8 +251,6 @@ export function ExperienceBrowser({
           {filterFields.map((field) => (
             <select key={field.label} aria-label={field.label} value={field.value}
               onChange={(event) => {
-                setMoreError("");
-                setLoadState("loading");
                 field.set(event.target.value);
               }}
               className="h-10 min-w-0 max-w-32 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-2.5 text-sm font-medium lg:max-w-40">
@@ -349,8 +268,6 @@ export function ExperienceBrowser({
             <button key={category.id} type="button" aria-pressed={active}
               onClick={() => {
                 if (active && !category.slug) return;
-                setMoreError("");
-                setLoadState("loading");
                 setCategorySlug(active ? "" : category.slug);
               }}
               className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold focus-visible:outline-offset-[-2px] active:bg-[var(--surface-tint)] ${
@@ -399,9 +316,7 @@ export function ExperienceBrowser({
             variant="secondary"
             size="sm"
             onClick={() => {
-              setError("");
-              setLoadState("loading");
-              setReloadTick((n) => n + 1);
+              void feed.refetch();
             }}
           >
             <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
@@ -445,7 +360,6 @@ export function ExperienceBrowser({
                 variant="ghost"
                 size="md"
                 onClick={() => {
-                  setLoadState("loading");
                   setLocationId("");
                 }}
               >

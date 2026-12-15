@@ -1,10 +1,11 @@
 import { defineConfig } from "@playwright/test";
 
-const baseURL = "http://127.0.0.1:3131";
+const port = process.env.UNPLAN_BROWSER_PORT ?? "3131";
+const baseURL = `http://127.0.0.1:${port}`;
 const staging = process.env.UNPLAN_E2E_ORIGIN;
 export default defineConfig({
   testDir: "./tests/browser",
-  testMatch: staging ? "**/staging.spec.ts" : "**/public.spec.ts",
+  testMatch: staging ? "**/staging.spec.ts" : ["**/public.spec.ts", "**/member-performance.spec.ts"],
   outputDir: "./test-results/production",
   workers: 1,
   use: {
@@ -14,7 +15,7 @@ export default defineConfig({
     screenshot: staging ? "off" : "only-on-failure",
   },
   webServer: staging ? undefined : {
-    command: "node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3131",
+    command: `node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port ${port}`,
     url: baseURL,
     timeout: 30_000,
     env: {

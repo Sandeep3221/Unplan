@@ -36,6 +36,14 @@ export const communityInclude = {
 
 export type CommunityRow = Prisma.CommunityGetPayload<{ include: typeof communityInclude }>;
 
+const communitySummarySelect = {
+  id: true, slug: true, name: true, description: true, visibility: true, status: true,
+  avatarStorageKey: true, coverStorageKey: true, createdAt: true, updatedAt: true,
+  category: communityInclude.category, location: communityInclude.location, _count: communityInclude._count,
+} as const satisfies Prisma.CommunitySelect;
+
+type CommunitySummaryRow = Prisma.CommunityGetPayload<{ select: typeof communitySummarySelect }>;
+
 interface ViewerMembershipSummary {
   role: CommunityRole | null;
   status: CommunityMembershipStatus | null;
@@ -74,7 +82,7 @@ async function assertReferences(db: PrismaClient, categoryId?: string, locationI
 }
 
 export function toCommunitySummaryDto(
-  row: CommunityRow,
+  row: CommunitySummaryRow,
   membership?: ViewerMembershipSummary
 ) {
   const canViewImages = row.visibility === "PUBLIC" || membership?.status === "ACTIVE";
@@ -302,30 +310,21 @@ export async function listCommunities(
 
   const skip = (query.page - 1) * query.limit;
 
-  const [total, rows] = await db.$transaction([
-    db.community.count({ where }),
-    db.community.findMany({
-      where,
-      include: communityInclude,
-      orderBy,
-      skip,
-      take: query.limit,
-    }),
-  ]);
+  const pageRows = await db.community.findMany({
+    where, select: communitySummarySelect, orderBy, skip, take: query.limit + 1,
+  });
+  const rows = pageRows.slice(0, query.limit);
 
-  let membershipMap = new Map<string, { role: CommunityRole; status: CommunityMembershipStatus }>();
-  if (viewerUserId && rows.length > 0) {
-    const memberships = await db.communityMember.findMany({
-      where: {
-        userId: viewerUserId,
-        communityId: { in: rows.map((r) => r.id) },
-      },
+  const [total, memberships] = await Promise.all([
+    pageRows.length <= query.limit && (pageRows.length > 0 || skip === 0)
+      ? skip + pageRows.length
+      : db.community.count({ where }),
+    viewerUserId && rows.length ? db.communityMember.findMany({
+      where: { userId: viewerUserId, communityId: { in: rows.map((row) => row.id) } },
       select: { communityId: true, role: true, status: true },
-    });
-    membershipMap = new Map(
-      memberships.map((m) => [m.communityId, { role: m.role, status: m.status }])
-    );
-  }
+    }) : [],
+  ]);
+  const membershipMap = new Map(memberships.map((membership) => [membership.communityId, membership]));
 
   const totalPages = Math.max(1, Math.ceil(total / query.limit));
 
@@ -944,7 +943,7 @@ export async function uploadCommunityImage(
 
   const processed =
     kind === "avatar"
-      ? await processImage(fileBuffer, { outputMaxSide: 512, label: "Avatar image" })
+      ? await processImage(fileBuffer, { outputMaxSide: 384, label: "Avatar image" })
       : await processCoverImage(fileBuffer);
 
   const newKey =

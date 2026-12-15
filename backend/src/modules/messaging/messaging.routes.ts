@@ -25,7 +25,7 @@ export function messagingRouter(
 ) {
   const router = Router();
   const controller = createMessagingController(db, storage, realtime);
-  const memberGuards = [...requireActiveMember(db, authUrl), requireOnboardedMember(db)];
+  const memberGuards = [...requireActiveMember(db, authUrl), requireOnboardedMember];
 
   const directRequestLimiter = createRateLimiter({
     windowMs: 60_000,

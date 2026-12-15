@@ -2,24 +2,37 @@ import { Router } from "express";
 import type { RequestHandler } from "express";
 import type { PrismaClient } from "../../generated/prisma/client.ts";
 import { sendError, sendSuccess } from "../../lib/api-response.ts";
-import { optionalActiveMember, requireActiveMember } from "../auth/member.ts";
-import { readProfile, readPublicProfile, saveProfile } from "./users.service.ts";
+import { optionalActiveMember, requireActiveMember, restoreExpiredSuspension } from "../auth/member.ts";
+import { authenticate } from "../auth/neon.ts";
+import { readProfile, readProfileByIdentity, readPublicProfile, saveProfile, syncIdentity } from "./users.service.ts";
 import { onboarding, profileUpdate, username } from "./validation.ts";
 
 export function accountRouter(db: PrismaClient | undefined, authUrl?: string) {
   const router = Router();
-  router.use(...requireActiveMember(db, authUrl));
-  if (!db) {
-    router.use((_req, res) => sendError(res, 503, "DATABASE_UNAVAILABLE", "Database is unavailable."));
-    return router;
-  }
-
   const profile: RequestHandler = async (_req, res) => {
-    sendSuccess(res, await readProfile(db, res.locals.userId));
+    if (!db) return sendError(res, 503, "DATABASE_UNAVAILABLE", "Database is unavailable.");
+    const identity = res.locals.identity;
+    const existing = await readProfileByIdentity(db, identity.sub);
+    if (existing) {
+      const { id, ...data } = existing;
+      if (data.status === "ACTIVE" && data.email === identity.email) return sendSuccess(res, data);
+      if (data.status !== "ACTIVE") {
+        if (!(await restoreExpiredSuspension(db, id))) return sendError(res, 403, "ACCOUNT_INACTIVE", "Account is inactive.");
+        return sendSuccess(res, await readProfile(db, id));
+      }
+    }
+    const user = await syncIdentity(db, identity);
+    if (user.status !== "ACTIVE" && !(await restoreExpiredSuspension(db, user.id))) {
+      return sendError(res, 403, "ACCOUNT_INACTIVE", "Account is inactive.");
+    }
+    sendSuccess(res, await readProfile(db, user.id));
   };
 
-  router.post("/sync", profile);
-  router.get("/me", profile);
+  const verifyJwt = authenticate(authUrl);
+  router.post("/sync", verifyJwt, profile);
+  router.get("/me", verifyJwt, profile);
+  router.use(...requireActiveMember(db, authUrl));
+  if (!db) return router;
   router.put("/onboarding", async (req, res) => {
     const data = onboarding.parse(req.body);
     sendSuccess(res, await saveProfile(db, res.locals.userId, data, true));

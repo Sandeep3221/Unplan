@@ -4,7 +4,10 @@ import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import dynamic from "next/dynamic";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hasPrivateDiscoveryData, memberKey, restrictedQuery, updateDiscoveryBookmark, useMemberIdentity } from "@/hooks/member-queries";
 import {
   ArrowCounterClockwise,
   ArrowSquareOut,
@@ -25,7 +28,6 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { LiveExperienceCard } from "@/components/features/experience-card";
-import { HostParticipantsSheet } from "@/components/features/host-participants-sheet";
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { formatExperienceDate, formatExperienceScheduleRange } from "@/lib/date-time";
@@ -33,7 +35,6 @@ import { InterestIcon } from "@/lib/interests";
 import {
   cancelExperience,
   deleteDraftExperience,
-  fetchAuthorizedCoverBlobUrl,
   leaveExperience,
   listMyExperiences,
   listMyParticipations,
@@ -46,12 +47,15 @@ import { openExperienceConversation } from "@/services/messaging";
 import type {
   HostExperience,
   HostLifecycleFilter,
-  MyParticipationItem,
   ParticipationStatus,
   PublicExperience,
-  SavedExperienceItem,
+  SavedExperiencesResponse,
   TemporalState,
 } from "@/types/experience";
+
+const HostParticipantsSheet = dynamic(() => import("./host-participants-sheet").then((module) => module.HostParticipantsSheet), {
+  loading: () => <p role="status">Loading participants?</p>,
+});
 
 type LoadState = "loading" | "error" | "success";
 type ActivitySection = "hosting" | "going" | "requests" | "saved";
@@ -128,47 +132,18 @@ function matchesHostingTab(exp: HostExperience, tab: HostLifecycleFilter): boole
 }
 
 function AuthorizedThumbnail({ experience }: { experience: HostExperience }) {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const categoryName = experience.category?.name ?? "Activity";
-
-  useEffect(() => {
-    if (!experience.coverImage) return;
-    let active = true;
-    let createdUrl: string | null = null;
-    fetchAuthorizedCoverBlobUrl(experience.id)
-      .then((url) => {
-        if (!active) {
-          URL.revokeObjectURL(url);
-          return;
-        }
-        createdUrl = url;
-        setBlobUrl(url);
-      })
-      .catch(() => {
-        // Fallback to category visual
-      });
-    return () => {
-      active = false;
-      if (createdUrl) URL.revokeObjectURL(createdUrl);
-    };
-  }, [experience.id, experience.coverImage]);
-
-  if (blobUrl) {
-    return (
-      <Image
-        unoptimized
-        src={blobUrl}
-        alt={experience.title || categoryName}
-        fill
-        className="object-cover"
-      />
-    );
-  }
-
   return (
-    <div className="flex h-full w-full items-center justify-center bg-[var(--surface-tint)] text-[var(--accent)]">
-      <InterestIcon name={categoryName} className="h-6 w-6" />
-    </div>
+    <AuthorizedMediaImage
+      apiPath={experience.coverImage?.url}
+      revision={experience.coverImage?.id}
+      alt={experience.title || categoryName}
+      fallback={
+        <div className="flex h-full w-full items-center justify-center bg-[var(--surface-tint)] text-[var(--accent)]">
+          <InterestIcon name={categoryName} className="h-6 w-6" />
+        </div>
+      }
+    />
   );
 }
 
@@ -215,31 +190,48 @@ export function MemberMyActivities() {
   const [mountNowMs] = useState(() => Date.now());
   const [chatOpeningId, setChatOpeningId] = useState<string | null>(null);
 
-  // Hosting state
-  const [hostItems, setHostItems] = useState<HostExperience[]>([]);
-  const [hostLoadState, setHostLoadState] = useState<LoadState>("loading");
   const [hostTab, setHostTab] = useState<HostLifecycleFilter>("all");
-  const [hostError, setHostError] = useState("");
-  const [hostReloadTick, setHostReloadTick] = useState(0);
-
-  // Going state
-  const [goingItems, setGoingItems] = useState<MyParticipationItem[]>([]);
-  const [goingLoadState, setGoingLoadState] = useState<LoadState>("loading");
-  const [goingError, setGoingError] = useState("");
-  const [goingReloadTick, setGoingReloadTick] = useState(0);
-
-  // Requests state
-  const [requestItems, setRequestItems] = useState<MyParticipationItem[]>([]);
-  const [requestsLoadState, setRequestsLoadState] = useState<LoadState>("loading");
-  const [requestsError, setRequestsError] = useState("");
-  const [requestsReloadTick, setRequestsReloadTick] = useState(0);
-
-  // Saved state
-  const [savedItems, setSavedItems] = useState<SavedExperienceItem[]>([]);
-  const [savedLoadState, setSavedLoadState] = useState<LoadState>("loading");
-  const [savedError, setSavedError] = useState("");
-  const [savedReloadTick, setSavedReloadTick] = useState(0);
   const [unsavingIds, setUnsavingIds] = useState<Record<string, boolean>>({});
+  const identity = useMemberIdentity();
+  const client = useQueryClient();
+  const savedKey = memberKey(identity, "saved", 1);
+
+  const host = useQuery({
+    ...restrictedQuery, queryKey: memberKey(identity, "hosted", "all"),
+    queryFn: ({ signal }) => listMyExperiences("all", signal), enabled: section === "hosting",
+  });
+  const going = useQuery({
+    ...restrictedQuery, queryKey: memberKey(identity, "participations", "going", 1),
+    queryFn: ({ signal }) => listMyParticipations("going", 1, signal), enabled: section === "going",
+  });
+  const requests = useQuery({
+    ...restrictedQuery, queryKey: memberKey(identity, "participations", "requests", 1),
+    queryFn: ({ signal }) => listMyParticipations("requests", 1, signal), enabled: section === "requests",
+  });
+  const saved = useQuery({
+    queryKey: savedKey,
+    queryFn: ({ signal }) => listSavedExperiences(1, signal), enabled: section === "saved",
+    staleTime: 15_000, gcTime: 60_000, meta: { mixedAccess: true },
+    refetchOnWindowFocus: (query) => hasPrivateDiscoveryData(query) ? "always" : true,
+  });
+
+  function currentState(query: typeof host | typeof going | typeof requests | typeof saved): LoadState {
+    if (query.isPending || (query.isFetching && !query.data)) return "loading";
+    return query.isError ? "error" : "success";
+  }
+
+  const hostItems = host.data ?? [];
+  const hostLoadState = currentState(host);
+  const hostError = host.error?.message ?? "";
+  const goingItems = going.data?.items ?? [];
+  const goingLoadState = currentState(going);
+  const goingError = going.error?.message ?? "";
+  const requestItems = requests.data?.items ?? [];
+  const requestsLoadState = currentState(requests);
+  const requestsError = requests.error?.message ?? "";
+  const savedItems = saved.data?.items ?? [];
+  const savedLoadState = currentState(saved);
+  const savedError = saved.error?.message ?? "";
 
   // Shared UI states
   const [actionError, setActionError] = useState("");
@@ -253,102 +245,16 @@ export function MemberMyActivities() {
     title: string;
   } | null>(null);
 
-  // Fetch Hosting
-  useEffect(() => {
-    if (section !== "hosting") return;
-    let active = true;
-    listMyExperiences("all")
-      .then((data) => {
-        if (!active) return;
-        setHostItems(data);
-        setHostError("");
-        setHostLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setHostItems([]);
-        setHostError(err instanceof Error ? err.message : "Unable to load hosted plans.");
-        setHostLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [section, hostReloadTick]);
-
-  // Fetch Going
-  useEffect(() => {
-    if (section !== "going") return;
-    let active = true;
-    listMyParticipations("going", 1)
-      .then((res) => {
-        if (!active) return;
-        setGoingItems(res.items);
-        setGoingError("");
-        setGoingLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setGoingItems([]);
-        setGoingError(err instanceof Error ? err.message : "Unable to load confirmed plans.");
-        setGoingLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [section, goingReloadTick]);
-
-  // Fetch Requests
-  useEffect(() => {
-    if (section !== "requests") return;
-    let active = true;
-    listMyParticipations("requests", 1)
-      .then((res) => {
-        if (!active) return;
-        setRequestItems(res.items);
-        setRequestsError("");
-        setRequestsLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setRequestItems([]);
-        setRequestsError(err instanceof Error ? err.message : "Unable to load your requests.");
-        setRequestsLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [section, requestsReloadTick]);
-
-  // Fetch Saved
-  useEffect(() => {
-    if (section !== "saved") return;
-    let active = true;
-    listSavedExperiences(1)
-      .then((res) => {
-        if (!active) return;
-        setSavedItems(res.items);
-        setSavedError("");
-        setSavedLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setSavedItems([]);
-        setSavedError(err instanceof Error ? err.message : "Unable to load saved plans.");
-        setSavedLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [section, savedReloadTick]);
-
   function handleSectionChange(next: ActivitySection) {
     if (next === section) return;
     setActionError("");
     setNotice("");
-    if (next === "hosting") setHostLoadState("loading");
-    if (next === "going") setGoingLoadState("loading");
-    if (next === "requests") setRequestsLoadState("loading");
-    if (next === "saved") setSavedLoadState("loading");
+    const target = next === "hosting" ? host : next === "going" ? going : next === "requests" ? requests : saved;
+    const savedCache = client.getQueryCache().find({ queryKey: savedKey, exact: true });
+    if (target.data && (next !== "saved" || (savedCache && hasPrivateDiscoveryData(savedCache)))) {
+      const key = next === "hosting" ? memberKey(identity, "hosted", "all") : next === "saved" ? savedKey : memberKey(identity, "participations", next, 1);
+      void client.resetQueries({ queryKey: key, exact: true });
+    }
     setSection(next);
   }
 
@@ -373,8 +279,6 @@ export function MemberMyActivities() {
     try {
       await publishExperience(exp.id);
       setNotice(`"${exp.title || "Experience"}" is now published.`);
-      setHostLoadState("loading");
-      setHostReloadTick((n) => n + 1);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Unable to publish draft.");
     } finally {
@@ -386,12 +290,18 @@ export function MemberMyActivities() {
     if (unsavingIds[exp.id]) return;
     setUnsavingIds((prev) => ({ ...prev, [exp.id]: true }));
     setActionError("");
-    const previous = savedItems;
-    setSavedItems((prev) => prev.filter((item) => item.experience.id !== exp.id));
+    await client.cancelQueries({ queryKey: savedKey });
+    const original = savedItems.find((item) => item.experience.id === exp.id);
+    client.setQueryData<SavedExperiencesResponse>(savedKey, (data) =>
+      data && { ...data, items: data.items.filter((item) => item.experience.id !== exp.id) }
+    );
     try {
       await unsaveExperience(exp.id);
+      updateDiscoveryBookmark(client, identity, exp.id, false);
     } catch (err) {
-      setSavedItems(previous);
+      if (original) client.setQueryData<SavedExperiencesResponse>(savedKey, (data) =>
+        data && { ...data, items: [original, ...data.items.filter((item) => item.experience.id !== exp.id)] }
+      );
       setActionError(err instanceof Error ? err.message : "Could not remove saved plan.");
     } finally {
       setUnsavingIds((prev) => {
@@ -412,23 +322,15 @@ export function MemberMyActivities() {
       if (kind === "cancel") {
         await cancelExperience(experienceId);
         setNotice(`"${title}" cancelled.`);
-        setHostLoadState("loading");
-        setHostReloadTick((n) => n + 1);
       } else if (kind === "delete") {
         await deleteDraftExperience(experienceId);
         setNotice(`Draft "${title}" deleted.`);
-        setHostLoadState("loading");
-        setHostReloadTick((n) => n + 1);
       } else if (kind === "leave") {
         await leaveExperience(experienceId);
         setNotice(`You left "${title}".`);
-        setGoingLoadState("loading");
-        setGoingReloadTick((n) => n + 1);
       } else {
         await leaveExperience(experienceId);
         setNotice(`Withdrew your request for "${title}".`);
-        setRequestsLoadState("loading");
-        setRequestsReloadTick((n) => n + 1);
       }
       setConfirmAction(null);
     } catch (err) {
@@ -584,9 +486,7 @@ export function MemberMyActivities() {
 
           {hostLoadState === "error" &&
             renderErrorCard("Could not load your hosted plans", hostError, () => {
-              setHostError("");
-              setHostLoadState("loading");
-              setHostReloadTick((n) => n + 1);
+              void host.refetch();
             })}
 
           {hostLoadState === "success" && filteredHost.length === 0 && (
@@ -819,9 +719,7 @@ export function MemberMyActivities() {
 
           {goingLoadState === "error" &&
             renderErrorCard("Could not load plans you are going to", goingError, () => {
-              setGoingError("");
-              setGoingLoadState("loading");
-              setGoingReloadTick((n) => n + 1);
+              void going.refetch();
             })}
 
           {goingLoadState === "success" && goingItems.length === 0 && (
@@ -979,9 +877,7 @@ export function MemberMyActivities() {
 
           {requestsLoadState === "error" &&
             renderErrorCard("Could not load your requests", requestsError, () => {
-              setRequestsError("");
-              setRequestsLoadState("loading");
-              setRequestsReloadTick((n) => n + 1);
+              void requests.refetch();
             })}
 
           {requestsLoadState === "success" && requestItems.length === 0 && (
@@ -1127,9 +1023,7 @@ export function MemberMyActivities() {
 
           {savedLoadState === "error" &&
             renderErrorCard("Could not load saved experiences", savedError, () => {
-              setSavedError("");
-              setSavedLoadState("loading");
-              setSavedReloadTick((n) => n + 1);
+              void saved.refetch();
             })}
 
           {savedLoadState === "success" && savedItems.length === 0 && (
@@ -1183,7 +1077,7 @@ export function MemberMyActivities() {
         experience={participantsTarget}
         onClose={() => setParticipantsTarget(null)}
         onChanged={() => {
-          setHostReloadTick((n) => n + 1);
+          void host.refetch();
         }}
       />
 

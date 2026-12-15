@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
 import {
   ArrowCounterClockwise,
   ArrowLeft,
@@ -66,40 +68,29 @@ function ToggleSwitch({
 }
 
 export function NotificationPreferencesView() {
-  const [loadState, setLoadState] = useState<LoadState>("loading");
-  const [error, setError] = useState("");
-  const [data, setData] = useState<NotificationPreferencesResponse | null>(null);
+  const client = useQueryClient();
+  const identity = useMemberIdentity();
+  const queryKey = memberKey(identity, "notification-preferences");
+  const preferences = useQuery({
+    ...restrictedQuery, queryKey,
+    queryFn: ({ signal }) => getNotificationPreferences(signal),
+  });
+  const data = preferences.data;
+  const loadState: LoadState = preferences.isPending || (preferences.isFetching && !data) ? "loading" : preferences.isError ? "error" : "success";
+  const error = preferences.error?.message ?? "";
+  function setData(update: NotificationPreferencesResponse | ((data: NotificationPreferencesResponse | undefined) => NotificationPreferencesResponse | undefined)) {
+    client.setQueryData(queryKey, update);
+  }
   const [savingCategory, setSavingCategory] = useState<NotificationCategory | null>(null);
   const [pushBusy, setPushBusy] = useState(false);
   const [removingSubId, setRemovingSubId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
-  const [reloadTick, setReloadTick] = useState(0);
   const [permissionState, setPermissionState] = useState<BrowserPermissionState>(() =>
     getBrowserPermissionState()
   );
 
   const pushSupported = isPushSupported();
-
-  useEffect(() => {
-    let active = true;
-    getNotificationPreferences()
-      .then((res) => {
-        if (!active) return;
-        setData(res);
-        setError("");
-        setLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setData(null);
-        setError(err instanceof Error ? err.message : "Could not load notification preferences.");
-        setLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [reloadTick]);
 
   async function handleToggleCategory(
     category: NotificationCategory,
@@ -111,6 +102,7 @@ export function NotificationPreferencesView() {
     setActionError("");
     setNotice("");
 
+    await client.cancelQueries({ queryKey, exact: true });
     const previous = data;
     setData({
       ...data,
@@ -225,9 +217,7 @@ export function NotificationPreferencesView() {
             variant="secondary"
             size="sm"
             onClick={() => {
-              setLoadState("loading");
-              setError("");
-              setReloadTick((n) => n + 1);
+              void preferences.refetch();
             }}
           >
             <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />

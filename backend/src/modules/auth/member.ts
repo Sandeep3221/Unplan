@@ -5,6 +5,23 @@ import { lockPlatformAccounts } from "./admin.ts";
 import { authenticate, verifyBearerToken } from "./neon.ts";
 import { syncIdentity } from "../users/users.service.ts";
 
+export async function restoreExpiredSuspension(db: PrismaClient, userId: string) {
+  return db.$transaction(async (tx) => {
+    await lockPlatformAccounts(tx);
+    const current = await tx.user.findUnique({ where: { id: userId }, select: { status: true } });
+    if (current?.status === "ACTIVE") return true;
+    if (current?.status !== "SUSPENDED") return false;
+    const suspensions = await tx.accountRestriction.findMany({
+      where: { userId, type: "FULL_SUSPENSION", revokedAt: null },
+      select: { expiresAt: true },
+    });
+    const now = new Date();
+    if (!suspensions.length || suspensions.some(({ expiresAt }) => !expiresAt || expiresAt > now)) return false;
+    await tx.user.update({ where: { id: userId }, data: { status: "ACTIVE" } });
+    return true;
+  });
+}
+
 export function requireActiveMember(db: PrismaClient | undefined, authUrl?: string): RequestHandler[] {
   const verifyJwt = authenticate(authUrl);
   const loadMember: RequestHandler = async (_req, res, next) => {
@@ -13,24 +30,11 @@ export function requireActiveMember(db: PrismaClient | undefined, authUrl?: stri
       return;
     }
     const user = await syncIdentity(db, res.locals.identity);
-    if (user.status !== "ACTIVE") {
-      const active = await db.$transaction(async (tx) => {
-        await lockPlatformAccounts(tx);
-        const current = await tx.user.findUnique({ where: { id: user.id }, select: { status: true } });
-        if (current?.status === "ACTIVE") return true;
-        if (current?.status !== "SUSPENDED") return false;
-        const suspensions = await tx.accountRestriction.findMany({
-          where: { userId: user.id, type: "FULL_SUSPENSION", revokedAt: null },
-          select: { expiresAt: true },
-        });
-        const now = new Date();
-        if (!suspensions.length || suspensions.some(({ expiresAt }) => !expiresAt || expiresAt > now)) return false;
-        await tx.user.update({ where: { id: user.id }, data: { status: "ACTIVE" } });
-        return true;
-      });
-      if (!active) return sendError(res, 403, "ACCOUNT_INACTIVE", "Account is inactive.");
+    if (user.status !== "ACTIVE" && !(await restoreExpiredSuspension(db, user.id))) {
+      return sendError(res, 403, "ACCOUNT_INACTIVE", "Account is inactive.");
     }
     res.locals.userId = user.id;
+    res.locals.onboardingComplete = user.onboardingComplete;
     next();
   };
   return [verifyJwt, loadMember];
@@ -59,32 +63,13 @@ export function requireAuthenticatedUser(
   return [verifyJwt, loadAccount];
 }
 
-export function requireOnboardedMember(db: PrismaClient | undefined): RequestHandler {
-  return async (_req, res, next) => {
-    if (!db) {
-      sendError(res, 503, "DATABASE_UNAVAILABLE", "Database is unavailable.");
-      return;
-    }
-    const user = await db.user.findUnique({
-      where: { id: res.locals.userId, status: "ACTIVE" },
-      select: { onboardingComplete: true },
-    });
-    if (!user) {
-      sendError(res, 403, "ACCOUNT_INACTIVE", "Account is inactive.");
-      return;
-    }
-    if (!user.onboardingComplete) {
-      sendError(
-        res,
-        403,
-        "ONBOARDING_REQUIRED",
-        "Complete onboarding before creating or managing experiences."
-      );
-      return;
-    }
-    next();
-  };
-}
+export const requireOnboardedMember: RequestHandler = (_req, res, next) => {
+  if (!res.locals.userId) return sendError(res, 403, "ACCOUNT_INACTIVE", "Account is inactive.");
+  if (res.locals.onboardingComplete !== true) {
+    return sendError(res, 403, "ONBOARDING_REQUIRED", "Complete onboarding before creating or managing experiences.");
+  }
+  next();
+};
 
 /**
  * Resolves an authenticated active member when a valid Authorization header is sent,

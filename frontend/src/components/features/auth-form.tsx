@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowRight, CheckCircle, GoogleLogo, WarningCircle } from "@phosphor-icons/react";
 import { authClient } from "@/lib/auth/client";
+import { announceAuthSessionChange } from "@/lib/auth/token";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 
@@ -77,6 +78,7 @@ export function AuthForm({ mode, nextPath }: { mode: AuthMode; nextPath?: string
           throw Error("Registration could not be completed. Check your details or sign in.");
         }
         if (result.data?.token && result.data.user.emailVerified) {
+          announceAuthSessionChange();
           router.replace(destination);
           router.refresh();
           return;
@@ -88,6 +90,7 @@ export function AuthForm({ mode, nextPath }: { mode: AuthMode; nextPath?: string
         if (result.error) {
           throw Error("Sign-in failed. Check your details and verify your email.");
         }
+        announceAuthSessionChange();
         router.replace(destination);
         router.refresh();
       } else if (stage === "verify") {
@@ -99,6 +102,7 @@ export function AuthForm({ mode, nextPath }: { mode: AuthMode; nextPath?: string
           throw Error("Unable to verify that code. Request another or try again.");
         }
         if (result.data?.token) {
+          announceAuthSessionChange();
           router.replace(destination);
         } else {
           setStage("login");
@@ -125,6 +129,7 @@ export function AuthForm({ mode, nextPath }: { mode: AuthMode; nextPath?: string
         if (result.error) {
           throw Error("The reset failed. Check the code or request a new one.");
         }
+        announceAuthSessionChange();
         setStage("login");
         setFeedback({
           tone: "success",

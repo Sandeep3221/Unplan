@@ -4,6 +4,7 @@ import {
   canAccessExperienceCommunity,
   experienceInclude,
   experienceVisibilityFilter,
+  publicExperienceSelect,
   toPublicDto,
 } from "../experiences/experiences.service.ts";
 import { recordNotificationEvent } from "../notifications/notifications.events.ts";
@@ -664,26 +665,24 @@ export async function listMyParticipations(
   };
 
   const skip = (query.page - 1) * query.limit;
-  const [total, rows] = await db.$transaction([
-    db.experienceParticipant.count({ where }),
-    db.experienceParticipant.findMany({
-      where,
-      orderBy: [{ updatedAt: "desc" }],
-      skip,
-      take: query.limit,
-      include: {
-        experience: { include: experienceInclude },
-      },
-    }),
-  ]);
+  const pageRows = await db.experienceParticipant.findMany({
+    where,
+    orderBy: [{ updatedAt: "desc" }],
+    skip,
+    take: query.limit + 1,
+    include: { experience: { include: experienceInclude } },
+  });
+  const rows = pageRows.slice(0, query.limit);
 
   const expIds = rows.map((row) => row.experienceId);
-  const savedRows = expIds.length
-    ? await db.savedExperience.findMany({
-        where: { userId, experienceId: { in: expIds } },
-        select: { experienceId: true },
-      })
-    : [];
+  const [total, savedRows] = await Promise.all([
+    pageRows.length <= query.limit && (pageRows.length > 0 || skip === 0)
+      ? skip + pageRows.length : db.experienceParticipant.count({ where }),
+    expIds.length ? db.savedExperience.findMany({
+      where: { userId, experienceId: { in: expIds } },
+      select: { experienceId: true },
+    }) : [],
+  ]);
   const savedSet = new Set(savedRows.map((row) => row.experienceId));
 
   const now = new Date();
@@ -804,26 +803,24 @@ export async function listSavedExperiences(
   };
   const skip = (query.page - 1) * query.limit;
 
-  const [total, rows] = await db.$transaction([
-    db.savedExperience.count({ where }),
-    db.savedExperience.findMany({
-      where,
-      orderBy: [{ createdAt: "desc" }],
-      skip,
-      take: query.limit,
-      include: {
-        experience: { include: experienceInclude },
-      },
-    }),
-  ]);
+  const pageRows = await db.savedExperience.findMany({
+    where,
+    orderBy: [{ createdAt: "desc" }],
+    skip,
+    take: query.limit + 1,
+    select: { createdAt: true, experienceId: true, experience: { select: publicExperienceSelect } },
+  });
+  const rows = pageRows.slice(0, query.limit);
 
   const expIds = rows.map((row) => row.experienceId);
-  const myParticipations = expIds.length
-    ? await db.experienceParticipant.findMany({
-        where: { userId, experienceId: { in: expIds } },
-        select: { experienceId: true, status: true },
-      })
-    : [];
+  const [total, myParticipations] = await Promise.all([
+    pageRows.length <= query.limit && (pageRows.length > 0 || skip === 0)
+      ? skip + pageRows.length : db.savedExperience.count({ where }),
+    expIds.length ? db.experienceParticipant.findMany({
+      where: { userId, experienceId: { in: expIds } },
+      select: { experienceId: true, status: true },
+    }) : [],
+  ]);
   const statusMap = new Map(myParticipations.map((row) => [row.experienceId, row.status]));
 
   const now = new Date();

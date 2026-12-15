@@ -1,5 +1,8 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
+import { categoriesQuery, locationsQuery } from "@/hooks/member-queries";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -17,18 +20,19 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Field, inputBaseClasses } from "@/components/ui/field";
 import { InterestIcon } from "@/lib/interests";
 import { createCommunity, uploadCommunityImage } from "@/services/communities";
-import { getCategories, getPublicLocations } from "@/services/experiences";
 import type { CommunityDetail, CommunityVisibility } from "@/types/community";
-import type { CategoryOption, LocationOption } from "@/types/experience";
 import type { Profile } from "@/types/profile";
 
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export function CommunityCreateForm({ profile }: { profile: Profile }) {
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [locations, setLocations] = useState<LocationOption[]>([]);
-  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const categoriesResult = useQuery(categoriesQuery);
+  const locationsResult = useQuery(locationsQuery);
+  const categories = categoriesResult.data ?? [];
+  const locations = locationsResult.data ?? [];
+  const loadingCatalog = categoriesResult.isPending || locationsResult.isPending;
+  const catalogError = categoriesResult.isError || locationsResult.isError;
 
   const [name, setName] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -47,24 +51,6 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
   const [error, setError] = useState("");
   const [createdClub, setCreatedClub] = useState<CommunityDetail | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    Promise.all([getCategories(), getPublicLocations()])
-      .then(([cats, locs]) => {
-        if (!active) return;
-        setCategories(cats);
-        setLocations(locs);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : "Could not load options.");
-      })
-      .finally(() => {
-        if (active) setLoadingCatalog(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -203,13 +189,13 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
         </p>
       </div>
 
-      {error && (
+      {(error || catalogError) && (
         <div
           role="alert"
           className="mb-5 flex items-start gap-2.5 rounded-2xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-4 py-3 text-sm font-medium text-[var(--danger)]"
         >
           <WarningCircle className="mt-0.5 h-4 w-4 shrink-0" weight="fill" aria-hidden="true" />
-          <span>{error}</span>
+          <span>{error || "Could not load options."}</span>
         </div>
       )}
 
