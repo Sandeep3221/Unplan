@@ -100,7 +100,7 @@ export function ProfileEditor({
       className="mx-auto max-w-2xl pb-6 sm:rounded-2xl sm:border sm:border-[var(--border)] sm:bg-[var(--surface)] sm:p-7"
     >
       <div className="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
-        <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
           Edit profile
         </h1>
         {onCancel && (
@@ -291,7 +291,7 @@ export function ProfileEditor({
           </div>
         )}
 
-        <div className="sticky bottom-[60px] -mx-4 flex items-center justify-end gap-2.5 border-t border-[var(--border)] bg-[var(--nav-backdrop)] px-4 py-3 backdrop-blur-md sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5 sm:backdrop-blur-none">
+        <div className="sticky bottom-(--member-nav-height) -mx-4 mt-5 flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--border)] bg-[var(--canvas)] px-4 py-2 md:static md:mx-0 md:bg-transparent md:px-0 md:pb-0 md:pt-5 [@media(max-height:32rem)]:static">
           {onCancel && (
             <Button type="button" variant="secondary" size="md" disabled={busy} onClick={onCancel}>
               Cancel

@@ -120,7 +120,7 @@ export function OnboardingFlow({
           <span className="text-[var(--accent)]">Step {step} of 3</span>
           <span className="text-[var(--ink-muted)]">{stepLabels[step - 1]}</span>
         </div>
-        <div className="grid grid-cols-3 gap-2" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
+        <div className="grid grid-cols-3 gap-2" role="progressbar" aria-label="Onboarding progress" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3}>
           {[1, 2, 3].map((index) => (
             <div
               key={index}
@@ -138,19 +138,19 @@ export function OnboardingFlow({
 
       <form
         onSubmit={submit}
-        className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)] sm:p-8"
+        className="min-w-0 sm:rounded-2xl sm:border sm:border-[var(--border)] sm:bg-[var(--surface)] sm:p-6"
       >
         <AnimatePresence mode="wait">
           <motion.div
             key={step}
-            initial={reduce ? false : { opacity: 0, x: 14 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={reduce ? undefined : { opacity: 0, x: -14 }}
+            initial={reduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reduce ? undefined : { opacity: 0 }}
             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
             className="grid gap-6"
           >
             <div className="grid gap-1.5">
-              <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+              <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
                 {stepTitles[step - 1]}
               </h1>
               <p className="text-sm leading-relaxed text-[var(--ink-secondary)] sm:text-[15px]">
@@ -201,7 +201,7 @@ export function OnboardingFlow({
                       return (
                         <label
                           key={item.id}
-                          className={`flex min-h-[60px] cursor-pointer items-center justify-between gap-3 rounded-xl border px-4 py-3 transition-all duration-150 ${
+                          className={`flex min-h-[60px] cursor-pointer items-center focus-within:outline-2 focus-within:outline-[var(--accent)] justify-between gap-3 rounded-xl border px-4 py-3 transition-all duration-150 ${
                             selected
                               ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)] ring-1 ring-[var(--accent)]"
                               : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)]"
@@ -290,7 +290,7 @@ export function OnboardingFlow({
                               selected ? "text-[var(--accent)]" : "text-[var(--ink-muted)]"
                             }`}
                           />
-                          <span className="truncate">{item.name}</span>
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{item.name}</span>
                         </label>
                       );
                     })}

@@ -27,10 +27,10 @@ export function PublicNav() {
   return (
     <header
       style={{ zIndex: Z_INDEX.stickyHeader }}
-      className="sticky top-0 border-b border-[var(--border)] bg-[var(--nav-backdrop)] backdrop-blur-md"
+      className="sticky top-0 border-b border-[var(--border)] bg-[var(--canvas)] pt-(--safe-area-top)"
     >
-      <div className="mx-auto flex h-14 max-w-7xl md:h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
-        <Brand />
+      <div className="mx-auto flex min-h-14 max-w-7xl md:min-h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+        <Brand className="min-h-11 shrink-0" />
 
         <nav aria-label="Main navigation" className="hidden items-center gap-7 md:flex">
           <Link
@@ -72,7 +72,7 @@ export function PublicNav() {
             aria-expanded={open}
             aria-controls="mobile-public-menu"
             aria-label={open ? "Close navigation menu" : "Open navigation menu"}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]"
+            className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-[var(--surface-subtle)] text-[var(--ink)]"
           >
             {open ? (
               <X className="h-5 w-5" weight="regular" aria-hidden="true" />
@@ -86,7 +86,7 @@ export function PublicNav() {
       <div
           hidden={!open}
           id="mobile-public-menu"
-          className="border-t border-[var(--border)] bg-[var(--surface)] px-4 py-4 md:hidden"
+          className="max-h-[calc(100dvh-3.5rem-var(--safe-area-top))] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 md:hidden"
         >
           <nav aria-label="Mobile navigation" className="grid gap-1">
             <Link

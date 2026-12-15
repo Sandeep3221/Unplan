@@ -102,7 +102,7 @@ export default async function PublicUserProfilePage({
           <div className="min-w-0 flex-1 space-y-3">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+                <h1 className="text-2xl leading-tight font-bold tracking-tight [overflow-wrap:anywhere] text-[var(--ink)] sm:text-3xl">
                   {displayName}
                 </h1>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ink-muted)]">
@@ -212,7 +212,7 @@ export default async function PublicUserProfilePage({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-[var(--ink)]">{club.name}</p>
+                      <p className="[overflow-wrap:anywhere] text-sm font-bold text-[var(--ink)]">{club.name}</p>
                       <p className="mt-0.5 truncate text-xs text-[var(--ink-muted)]">
                         {club.location.name} · {club.activeMemberCount}{" "}
                         {club.activeMemberCount === 1 ? "member" : "members"}

@@ -52,15 +52,15 @@ function ToggleSwitch({
       aria-label={label}
       disabled={disabled}
       onClick={onToggle}
-      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45 ${
-        checked ? "bg-[var(--accent)]" : "bg-[var(--surface-tint)]"
-      }`}
+      className="inline-flex min-h-11 w-12 shrink-0 items-center rounded-lg disabled:cursor-not-allowed disabled:opacity-60"
     >
-      <span
-        className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
-          checked ? "translate-x-6" : "translate-x-1"
-        }`}
-      />
+      <span aria-hidden="true" className={`flex h-7 w-full items-center rounded-full border ${
+        checked ? "border-[var(--accent)] bg-[var(--accent)]" : "border-[var(--border-control)] bg-[var(--surface-tint)]"
+      }`}>
+        <span className={`size-5 rounded-full transition-transform ${
+          checked ? "translate-x-6 bg-[var(--accent-ink)]" : "translate-x-0.5 bg-[var(--ink-muted)]"
+        }`} />
+      </span>
     </button>
   );
 }
@@ -185,21 +185,21 @@ export function NotificationPreferencesView() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl grid gap-6">
+    <div className="mx-auto grid min-w-0 max-w-2xl gap-4 md:gap-6">
       <div className="grid gap-3">
         <Link
           href="/notifications"
-          className="inline-flex w-fit items-center gap-1.5 text-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+          className="inline-flex min-h-11 w-fit items-center gap-1.5 text-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink)]"
         >
           <ArrowLeft className="h-4 w-4" weight="regular" aria-hidden="true" />
           <span>Notifications</span>
         </Link>
         <div>
-          <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+          <h1 className="text-2xl leading-tight font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
             Notification preferences
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-secondary)]">
-            Choose which updates appear in your notification centre and on your device.
+            Choose what appears in-app and on this device.
           </p>
         </div>
       </div>
@@ -257,7 +257,7 @@ export function NotificationPreferencesView() {
           )}
 
           {/* Device Web Push */}
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+          <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="flex items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
@@ -330,7 +330,7 @@ export function NotificationPreferencesView() {
 
           {/* Category Matrix */}
           <section className="grid gap-3">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+            <h2 className="text-sm font-semibold text-[var(--ink-muted)]">
               Notification categories
             </h2>
             <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 sm:px-5">
@@ -351,7 +351,7 @@ export function NotificationPreferencesView() {
                     </div>
                     <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">{cat.description}</p>
                     {cat.category === "MESSAGING" && (
-                      <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
+                      <p className="mt-1 text-xs text-[var(--ink-muted)]">
                         Individual conversations you mute stay quiet even when messaging alerts are enabled.
                       </p>
                     )}

@@ -268,56 +268,33 @@ export function NotificationsCentre() {
   }, [items]);
 
   const hasUnreadVisible = items.some((i) => !i.readAt);
+  const isSyncing = syncStatus === "connecting" || syncStatus === "reconnecting";
 
   return (
-    <div className="mx-auto max-w-3xl grid gap-5">
+    <div className="mx-auto grid min-w-0 max-w-3xl gap-3 md:gap-5">
       {/* Compact Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
             Notifications
           </h1>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                syncStatus === "live"
-                  ? "bg-[var(--success)]"
-                  : syncStatus === "reconnecting" || syncStatus === "connecting"
-                    ? "bg-[var(--accent)]"
-                    : "bg-[var(--ink-muted)]"
-              }`}
-              aria-hidden="true"
-            />
-            <span>{syncStatus === "live" ? "Live" : "Auto-sync"}</span>
-          </span>
+          {isSyncing && <span role="status" className="text-xs text-[var(--ink-muted)]">Syncing</span>}
         </div>
 
         <div className="flex items-center gap-2">
-          {hasUnreadVisible && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              busy={markingAll}
-              onClick={() => void handleMarkAllRead()}
-            >
-              <Checks className="h-4 w-4" weight="bold" aria-hidden="true" />
-              <span>Mark all read</span>
-            </Button>
-          )}
           <Link
             href="/notifications/settings"
-            className={buttonClasses({ variant: "secondary", size: "sm" })}
+            aria-label="Notification settings"
+            className={buttonClasses({ variant: "ghost", size: "sm", className: "size-11 px-0 md:size-9" })}
           >
             <GearSix className="h-4 w-4" weight="regular" aria-hidden="true" />
-            <span>Settings</span>
           </Link>
         </div>
       </div>
 
       {/* Filters */}
-      <div className="grid gap-3 border-b border-[var(--border)] pb-4">
-        <div className="flex items-center gap-2" role="tablist" aria-label="Read state filter">
+      <div className="grid min-w-0 gap-1 border-b border-[var(--border)] pb-1">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Read state filter">
           {(
             [
               { id: "all", label: "All" },
@@ -329,8 +306,7 @@ export function NotificationsCentre() {
               <button
                 key={t.id}
                 type="button"
-                role="tab"
-                aria-selected={active}
+                aria-pressed={active}
                 onClick={() => {
                   if (filter !== t.id) {
                     setLoadState("loading");
@@ -338,7 +314,7 @@ export function NotificationsCentre() {
                     setFilter(t.id);
                   }
                 }}
-                className={`h-9 rounded-full px-4 text-xs font-semibold transition-colors ${
+                className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition-colors ${
                   active
                     ? "bg-[var(--ink)] text-[var(--canvas)]"
                     : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
@@ -348,12 +324,25 @@ export function NotificationsCentre() {
               </button>
             );
           })}
+          {hasUnreadVisible && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ml-auto shrink-0"
+              busy={markingAll}
+              onClick={() => void handleMarkAllRead()}
+            >
+              <Checks className="h-4 w-4" weight="bold" aria-hidden="true" />
+              <span>Mark all read</span>
+            </Button>
+          )}
         </div>
 
         <div
-          role="tablist"
+          role="group"
           aria-label="Notification category filter"
-          className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+          className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-1 overflow-x-auto px-4 py-1 md:mx-0 md:px-0"
         >
           {categoryFilters.map((c) => {
             const active = category === c.id;
@@ -361,8 +350,7 @@ export function NotificationsCentre() {
               <button
                 key={c.id}
                 type="button"
-                role="tab"
-                aria-selected={active}
+                aria-pressed={active}
                 onClick={() => {
                   if (category !== c.id) {
                     setLoadState("loading");
@@ -370,7 +358,7 @@ export function NotificationsCentre() {
                     setCategory(c.id);
                   }
                 }}
-                className={`h-8 shrink-0 rounded-full px-3 text-xs font-semibold transition-colors ${
+                className={`min-h-11 shrink-0 snap-start rounded-lg px-2.5 text-xs focus-visible:outline-offset-[-2px] font-semibold transition-colors ${
                   active
                     ? "bg-[var(--accent-soft)] text-[var(--accent)]"
                     : "bg-[var(--surface-subtle)] text-[var(--ink-muted)] hover:text-[var(--ink)]"
@@ -398,9 +386,9 @@ export function NotificationsCentre() {
           {[1, 2, 3, 4].map((row) => (
             <div key={row} className="flex items-start gap-3 py-4">
               <div className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-[var(--surface-subtle)]" />
-              <div className="grid flex-1 gap-2">
-                <div className="h-4 w-52 animate-pulse rounded bg-[var(--surface-tint)]" />
-                <div className="h-3.5 w-72 max-w-full animate-pulse rounded bg-[var(--surface-subtle)]" />
+              <div className="grid min-w-0 flex-1 gap-2">
+                <div className="h-4 w-3/5 max-w-52 animate-pulse rounded bg-[var(--surface-tint)]" />
+                <div className="h-3.5 w-4/5 max-w-72 animate-pulse rounded bg-[var(--surface-subtle)]" />
               </div>
             </div>
           ))}
@@ -435,8 +423,8 @@ export function NotificationsCentre() {
 
       {/* Empty */}
       {loadState === "success" && items.length === 0 && (
-        <div className="flex flex-col items-center py-14 text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-subtle)] text-[var(--ink-muted)]">
+        <div className="flex flex-col items-start py-6">
+          <div className="flex items-center text-[var(--ink-muted)]">
             {filter === "unread" ? (
               <BellRinging className="h-6 w-6" weight="regular" aria-hidden="true" />
             ) : (
@@ -459,7 +447,7 @@ export function NotificationsCentre() {
         <div className="grid gap-6">
           {grouped.map((group) => (
             <section key={group.label} className="grid gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+              <h2 className="text-sm font-semibold text-[var(--ink-muted)]">
                 {group.label}
               </h2>
               <div className="divide-y divide-[var(--border)] border-t border-[var(--border)]">
@@ -468,16 +456,16 @@ export function NotificationsCentre() {
                   return (
                     <article
                       key={item.id}
-                      className={`flex items-start justify-between gap-3 px-2 py-3.5 transition-colors sm:px-3 ${
+                      className={`flex min-w-0 items-start justify-between gap-1 px-1 py-2.5 transition-colors sm:px-3 ${
                         unread ? "bg-[var(--accent-soft)]/40" : ""
                       }`}
                     >
                       <button
                         type="button"
                         onClick={() => void handleMarkRead(item, true)}
-                        className="flex min-w-0 flex-1 items-start gap-3 text-left focus-visible:outline-2"
+                        className="flex min-h-11 min-w-0 flex-1 items-start gap-2 text-left focus-visible:outline-2"
                       >
-                        <div className="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)]">
+                        <div className="relative mt-0.5 flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)]">
                           {item.actor?.profileImageUrl ? (
                             <Image
                               unoptimized
@@ -496,12 +484,12 @@ export function NotificationsCentre() {
                           <div className="flex items-center gap-2">
                             {unread && (
                               <span
-                                className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]"
+                                className="mt-1.5 size-1.5 shrink-0 rounded-full bg-[var(--accent)]"
                                 aria-label="Unread"
                               />
                             )}
                             <p
-                              className={`truncate text-sm ${
+                              className={`min-w-0 text-sm [overflow-wrap:anywhere] ${
                                 unread
                                   ? "font-bold text-[var(--ink)]"
                                   : "font-semibold text-[var(--ink)]"
@@ -510,7 +498,7 @@ export function NotificationsCentre() {
                               {item.title}
                             </p>
                           </div>
-                          <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[var(--ink-secondary)]">
+                          <p className="mt-0.5 text-xs leading-relaxed [overflow-wrap:anywhere] text-[var(--ink-secondary)]">
                             {item.body}
                           </p>
                           <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
@@ -519,13 +507,13 @@ export function NotificationsCentre() {
                         </div>
                       </button>
 
-                      <div className="flex shrink-0 items-center gap-1 pt-0.5">
+                      <div className="flex shrink-0 flex-col items-center gap-0.5 sm:flex-row sm:gap-1">
                         {unread && (
                           <button
                             type="button"
                             aria-label="Mark as read"
                             onClick={() => void handleMarkRead(item, false)}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                            className="inline-flex size-11 items-center justify-center rounded-lg text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
                           >
                             <Check className="h-4 w-4" weight="bold" aria-hidden="true" />
                           </button>
@@ -534,7 +522,7 @@ export function NotificationsCentre() {
                           type="button"
                           aria-label="Remove notification"
                           onClick={() => void handleDelete(item)}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                          className="inline-flex size-11 items-center justify-center rounded-lg text-[var(--ink-muted)] transition-colors hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
                         >
                           <Trash className="h-4 w-4" weight="regular" aria-hidden="true" />
                         </button>

@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type MouseEvent } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   ArrowCounterClockwise,
+  CaretDown,
   Compass,
   MagnifyingGlass,
+  MapPin,
   SlidersHorizontal,
   WarningCircle,
   X,
@@ -14,7 +16,8 @@ import {
 import { Button, buttonClasses } from "@/components/ui/button";
 import { LiveExperienceCard } from "@/components/features/experience-card";
 import { InterestIcon } from "@/lib/interests";
-import { Z_INDEX } from "@/lib/z-index";
+import { Modal } from "@/components/ui/modal";
+import { inputBaseClasses } from "@/components/ui/field";
 import {
   getCategories,
   getPublicLocations,
@@ -35,7 +38,7 @@ type SortValue = "upcoming" | "newest";
 type LoadState = "loading" | "error" | "success";
 
 const timeframeOptions: { value: TimeframeValue; label: string }[] = [
-  { value: "upcoming", label: "Any upcoming" },
+  { value: "upcoming", label: "Upcoming" },
   { value: "today", label: "Today" },
   { value: "week", label: "Next 7 days" },
   { value: "month", label: "Next 30 days" },
@@ -50,7 +53,7 @@ const formatOptions: { value: ExperienceType | ""; label: string }[] = [
 
 const sortOptions: { value: SortValue; label: string }[] = [
   { value: "upcoming", label: "Soonest first" },
-  { value: "newest", label: "Recently added" },
+  { value: "newest", label: "Newest" },
 ];
 
 export function ExperienceBrowser({
@@ -88,6 +91,7 @@ export function ExperienceBrowser({
 
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
   const [savingIds, setSavingIds] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
@@ -109,20 +113,15 @@ export function ExperienceBrowser({
   }, []);
 
   useEffect(() => {
+    const query = searchInput.trim();
+    if (query === searchQuery) return;
     const timer = setTimeout(() => {
-      setSearchQuery(searchInput.trim());
+      setMoreError("");
+      setLoadState("loading");
+      setSearchQuery(query);
     }, 260);
     return () => clearTimeout(timer);
-  }, [searchInput]);
-
-  useEffect(() => {
-    if (!sheetOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSheetOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sheetOpen]);
+  }, [searchInput, searchQuery]);
 
   useEffect(() => {
     let active = true;
@@ -162,6 +161,7 @@ export function ExperienceBrowser({
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
     setLoadingMore(true);
+    setMoreError("");
     try {
       const res = await listPublicExperiences(
         {
@@ -181,8 +181,7 @@ export function ExperienceBrowser({
       setTotal(res.pagination.total);
       setHasMore(res.pagination.hasMore);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load more experiences.");
-      setLoadState("error");
+      setMoreError(err instanceof Error ? err.message : "Unable to load more plans.");
     } finally {
       setLoadingMore(false);
     }
@@ -214,7 +213,8 @@ export function ExperienceBrowser({
     }
   }
 
-  function openFilterSheet() {
+  function openFilterSheet(event: MouseEvent<HTMLButtonElement>) {
+    event.currentTarget.focus({ preventScroll: true });
     setDraftLocationId(locationId);
     setDraftType(typeFilter);
     setDraftTimeframe(timeframe);
@@ -223,6 +223,11 @@ export function ExperienceBrowser({
   }
 
   function applyFilterSheet() {
+    if (locationId === draftLocationId && typeFilter === draftType && timeframe === draftTimeframe && sort === draftSort) {
+      setSheetOpen(false);
+      return;
+    }
+    setMoreError("");
     setLoadState("loading");
     setLocationId(draftLocationId);
     setTypeFilter(draftType);
@@ -232,6 +237,7 @@ export function ExperienceBrowser({
   }
 
   function resetAllFilters() {
+    setMoreError("");
     setLoadState("loading");
     setLocationId(defaultTownId);
     setCategorySlug("");
@@ -260,221 +266,100 @@ export function ExperienceBrowser({
 
   const hasAnyCustomFilter = activeFilterCount > 0 || Boolean(categorySlug) || Boolean(searchQuery);
 
-  const desktopSelectClass =
-    "h-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)] transition-colors hover:border-[var(--border-strong)] focus:border-[var(--accent)] focus:outline-none";
+  const townOptions = [
+    { value: "", label: "All towns" },
+    ...locations.map((location) => ({ value: location.id, label: location.name })),
+  ];
+  if (defaultTownId && !townOptions.some((town) => town.value === defaultTownId)) {
+    townOptions.push({ value: defaultTownId, label: profile.location?.name ?? "Home town" });
+  }
+  const filterFields = [
+    { label: "Town", options: townOptions, value: locationId, draft: draftLocationId, set: setLocationId, stage: setDraftLocationId },
+    { label: "Format", options: formatOptions, value: typeFilter, draft: draftType, set: (value: string) => setTypeFilter(value as ExperienceType | ""), stage: (value: string) => setDraftType(value as ExperienceType | "") },
+    { label: "When", options: timeframeOptions, value: timeframe, draft: draftTimeframe, set: (value: string) => setTimeframe(value as TimeframeValue), stage: (value: string) => setDraftTimeframe(value as TimeframeValue) },
+    { label: "Sort by", options: sortOptions, value: sort, draft: draftSort, set: (value: string) => setSort(value as SortValue), stage: (value: string) => setDraftSort(value as SortValue) },
+  ];
+  const categoryOptions = [{ id: "all", slug: "", name: "All" }, ...categories];
 
   return (
-    <div className="grid gap-5 md:gap-6">
-      {/* Compact Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
-            {mode === "discover"
-              ? activeTownName
-                ? `In ${activeTownName}`
-                : "Discover"
-              : "Explore"}
-          </h1>
-          <p className="mt-0.5 text-sm text-[var(--ink-secondary)]">
-            {mode === "discover"
-              ? "Upcoming plans around your town"
-              : "Browse upcoming plans across North Bengal"}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {mode === "discover" && locationId !== "" && (
-            <button
-              type="button"
-              onClick={() => {
-                setLoadState("loading");
-                setLocationId("");
-              }}
-              className="shrink-0 text-xs font-semibold text-[var(--ink-secondary)] underline decoration-[var(--border-strong)] underline-offset-4 transition-colors hover:text-[var(--ink)]"
-            >
-              All towns
-            </button>
-          )}
-          <div className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-xs font-semibold md:hidden">
-            <Link
-              href="/home/discover"
-              className={`rounded-full px-3 py-1.5 transition-colors ${
-                mode === "discover"
-                  ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
-              }`}
-            >
-              Nearby
+    <div className="grid min-w-0 gap-3 md:gap-5">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3">
+        <h1 className="min-w-0 text-xl leading-tight font-bold tracking-tight md:text-3xl">
+          <button type="button" onClick={openFilterSheet} aria-haspopup="dialog"
+            aria-label={`Change town, ${activeTownName ?? "all towns"}`}
+            className="flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg text-left md:hidden">
+            <MapPin className="size-[18px] shrink-0 text-[var(--accent)]" weight="fill" aria-hidden="true" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{activeTownName ?? "All towns"}</span>
+            <CaretDown className="size-3 shrink-0 text-[var(--ink-muted)]" weight="bold" aria-hidden="true" />
+          </button>
+          <span className="hidden [overflow-wrap:anywhere] md:inline">
+            {mode === "explore" ? "Explore" : activeTownName ? `In ${activeTownName}` : "Discover"}
+          </span>
+        </h1>
+        <nav aria-label="Discovery area" className="flex shrink-0 items-center gap-2 md:hidden">
+          {([{ path: "discover", label: "Nearby" }, { path: "explore", label: "Explore" }] as const).map(({ path, label }) => (
+            <Link key={path} href={`/home/${path}`} aria-current={mode === path ? "page" : undefined}
+              className={`inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold transition-colors active:bg-[var(--surface-tint)] ${
+                mode === path ? "text-[var(--accent)] underline decoration-2 underline-offset-4" : "text-[var(--ink-secondary)]"
+              }`}>
+              {label}
             </Link>
-            <Link
-              href="/home/explore"
-              className={`rounded-full px-3 py-1.5 transition-colors ${
-                mode === "explore"
-                  ? "bg-[var(--surface)] text-[var(--ink)] shadow-xs"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
-              }`}
-            >
-              Explore
-            </Link>
-          </div>
-        </div>
+          ))}
+        </nav>
       </div>
 
-      {/* Search + Mobile Filter Trigger / Desktop Controls */}
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="flex items-center gap-2 md:flex-1 md:max-w-sm">
-          <div className="relative flex-1">
-            <MagnifyingGlass
-              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
-              weight="regular"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              aria-label="Search experiences"
-              placeholder="Search rides, jams, trails..."
-              value={searchInput}
-              onChange={(e) => {
-                setLoadState("loading");
-                setSearchInput(e.target.value);
-              }}
-              className="h-11 w-full rounded-full border border-[var(--border)] bg-[var(--surface)] pl-10 pr-4 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-colors focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-soft)] md:h-10"
-            />
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 md:min-w-40">
+          <div className="relative min-w-0 flex-1">
+            <MagnifyingGlass className="pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 text-[var(--ink-secondary)]" aria-hidden="true" />
+            <input type="search" aria-label="Search experiences" placeholder="Find a plan" value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              className="h-11 w-full min-w-0 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] pl-10 pr-2 text-base text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-offset-0 md:text-sm" />
           </div>
-
-          <button
-            type="button"
-            onClick={openFilterSheet}
-            aria-label="Open filters"
-            className={`relative inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors active:scale-[0.97] md:hidden ${
-              activeFilterCount > 0
-                ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]"
-                : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]"
-            }`}
-          >
-            <SlidersHorizontal className="h-4 w-4" weight="regular" aria-hidden="true" />
-            <span>Filters</span>
-            {activeFilterCount > 0 && (
-              <span className="font-mono text-xs opacity-90">({activeFilterCount})</span>
-            )}
+          <button type="button" onClick={openFilterSheet} aria-haspopup="dialog"
+            aria-label={activeFilterCount ? `Open filters, ${activeFilterCount} active` : "Open filters"}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-sm font-semibold transition-colors active:bg-[var(--surface-tint)] md:hidden ${
+              activeFilterCount ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]" : "border-[var(--border-strong)] bg-[var(--surface)]"
+            }`}>
+            <SlidersHorizontal className="size-[18px] shrink-0" aria-hidden="true" />
+            Filters
+            {activeFilterCount > 0 && <span className="tabular-nums" aria-hidden="true">{activeFilterCount}</span>}
           </button>
         </div>
-
-        <div className="hidden items-center gap-2 md:flex">
-          <select
-            aria-label="Filter by town"
-            value={locationId}
-            onChange={(e) => {
-              setLoadState("loading");
-              setLocationId(e.target.value);
-            }}
-            className={desktopSelectClass}
-          >
-            <option value="">All towns</option>
-            {locations.map((loc) => (
-              <option key={loc.id} value={loc.id}>
-                {loc.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter by experience format"
-            value={typeFilter}
-            onChange={(e) => {
-              setLoadState("loading");
-              setTypeFilter(e.target.value as ExperienceType | "");
-            }}
-            className={desktopSelectClass}
-          >
-            {formatOptions.map((opt) => (
-              <option key={opt.label} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Filter by date"
-            value={timeframe}
-            onChange={(e) => {
-              setLoadState("loading");
-              setTimeframe(e.target.value as TimeframeValue);
-            }}
-            className={desktopSelectClass}
-          >
-            {timeframeOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            aria-label="Sort experiences"
-            value={sort}
-            onChange={(e) => {
-              setLoadState("loading");
-              setSort(e.target.value as SortValue);
-            }}
-            className={desktopSelectClass}
-          >
-            {sortOptions.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+        <div className="hidden min-w-0 max-w-full flex-wrap items-center gap-2 md:flex">
+          {filterFields.map((field) => (
+            <select key={field.label} aria-label={field.label} value={field.value}
+              onChange={(event) => {
+                setMoreError("");
+                setLoadState("loading");
+                field.set(event.target.value);
+              }}
+              className="h-10 min-w-0 max-w-32 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-2.5 text-sm font-medium lg:max-w-40">
+              {field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          ))}
         </div>
       </div>
 
-      {/* Horizontally Scrollable Category Rail */}
-      <div
-        role="tablist"
-        aria-label="Activity categories"
-        className="no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 py-0.5 sm:mx-0 sm:px-0 md:flex-wrap"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={categorySlug === ""}
-          onClick={() => {
-            setLoadState("loading");
-            setCategorySlug("");
-          }}
-          className={`inline-flex h-9 shrink-0 snap-start items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors active:scale-[0.97] ${
-            categorySlug === ""
-              ? "bg-[var(--ink)] text-[var(--canvas)]"
-              : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
-          }`}
-        >
-          <Compass className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
-          <span>All</span>
-        </button>
-
-        {categories.map((cat) => {
-          const active = categorySlug === cat.slug;
+      <div role="group" aria-label="Activity categories"
+        className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-1 overflow-x-auto border-b border-[var(--border)] px-4 py-1 md:mx-0 md:px-0 lg:flex-wrap">
+        {categoryOptions.map((category) => {
+          const active = categorySlug === category.slug;
           return (
-            <button
-              key={cat.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
+            <button key={category.id} type="button" aria-pressed={active}
               onClick={() => {
+                if (active && !category.slug) return;
+                setMoreError("");
                 setLoadState("loading");
-                setCategorySlug(active ? "" : cat.slug);
+                setCategorySlug(active ? "" : category.slug);
               }}
-              className={`inline-flex h-9 shrink-0 snap-start items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors active:scale-[0.97] ${
-                active
-                  ? "bg-[var(--ink)] text-[var(--canvas)]"
-                  : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
-              }`}
-            >
-              <InterestIcon
-                name={cat.name}
-                className={`h-3.5 w-3.5 ${active ? "text-[var(--accent)]" : "text-[var(--ink-muted)]"}`}
-              />
-              <span>{cat.name}</span>
+              className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 rounded-lg px-2.5 text-sm font-semibold focus-visible:outline-offset-[-2px] active:bg-[var(--surface-tint)] ${
+                active ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
+              }`}>
+              {category.slug
+                ? <InterestIcon name={category.name} className="size-4 shrink-0" />
+                : <Compass className="size-4 shrink-0" weight={active ? "fill" : "regular"} aria-hidden="true" />}
+              {category.name}
             </button>
           );
         })}
@@ -487,9 +372,9 @@ export function ExperienceBrowser({
           aria-label="Loading experiences"
           className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
         >
-          {[1, 2, 3, 4, 5, 6].map((idx) => (
+          {[1, 2, 3].map((idx) => (
             <div key={idx} className="grid gap-3">
-              <div className="aspect-[4/3] w-full animate-pulse rounded-2xl bg-[var(--surface-subtle)]" />
+              <div className="aspect-[4/3] w-full animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
               <div className="h-3.5 w-32 animate-pulse rounded-full bg-[var(--surface-subtle)]" />
               <div className="h-5 w-3/4 animate-pulse rounded-lg bg-[var(--surface-tint)]" />
             </div>
@@ -526,19 +411,19 @@ export function ExperienceBrowser({
       )}
 
       {loadState === "success" && items.length === 0 && (
-        <div className="flex flex-col items-start gap-4 border-t border-[var(--border)] py-10 sm:items-center sm:py-14 sm:text-center">
+        <div className="flex flex-col items-start gap-3 py-6 sm:py-8">
           <div className="grid gap-1.5">
             <h2 className="text-lg font-bold text-[var(--ink)] sm:text-xl">
               {hasAnyCustomFilter
-                ? "No experiences match these filters"
+                ? "No plans match your filters"
                 : activeTownName
-                ? `Nothing planned in ${activeTownName} yet`
-                : "No upcoming experiences yet"}
+                ? `No plans in ${activeTownName} yet`
+                : "No upcoming plans"}
             </h2>
             <p className="max-w-md text-sm text-[var(--ink-secondary)]">
               {hasAnyCustomFilter
-                ? "Try clearing a filter or broadening your town selection."
-                : "Be the first in your town to put something on the calendar."}
+                ? "Clear filters to see more plans."
+                : activeTownName ? "Try another town or host a plan." : "Host the first plan."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -572,17 +457,16 @@ export function ExperienceBrowser({
       )}
 
       {loadState === "success" && items.length > 0 && (
-        <div className="grid gap-6">
-          <div className="flex items-center justify-between text-xs font-medium text-[var(--ink-muted)]">
+        <div className="grid gap-3 md:gap-5">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs font-medium text-[var(--ink-secondary)]">
             <span>
               {total} upcoming {total === 1 ? "plan" : "plans"}
-              {activeTownName ? ` in ${activeTownName}` : ""}
             </span>
             {hasAnyCustomFilter && (
               <button
                 type="button"
                 onClick={resetAllFilters}
-                className="font-semibold text-[var(--ink)] underline decoration-[var(--border-strong)] underline-offset-4"
+                className="min-h-11 font-semibold text-[var(--ink)] underline decoration-[var(--border-strong)] underline-offset-4"
               >
                 Clear filters
               </button>
@@ -590,16 +474,18 @@ export function ExperienceBrowser({
           </div>
 
           <div className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-            {items.map((exp) => (
+            {items.map((exp, index) => (
               <LiveExperienceCard
                 key={exp.id}
                 experience={exp}
+                eager={index === 0}
                 saving={Boolean(savingIds[exp.id])}
                 onToggleSave={handleToggleSave}
               />
             ))}
           </div>
 
+          {moreError && <p role="alert" className="text-sm text-[var(--danger)]">{moreError}</p>}
           {hasMore && (
             <div className="flex justify-center pt-2">
               <Button
@@ -609,177 +495,60 @@ export function ExperienceBrowser({
                 busy={loadingMore}
                 onClick={loadMore}
               >
-                {loadingMore ? "Loading..." : "Show more"}
+                {loadingMore ? "Loading..." : moreError ? "Retry" : "Show more"}
               </Button>
             </div>
           )}
         </div>
       )}
 
-      {/* Mobile Filter Bottom Sheet */}
       <AnimatePresence>
         {sheetOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="filter-sheet-title"
-            style={{ zIndex: Z_INDEX.mobileDrawer }}
-            className="fixed inset-0 md:hidden"
-          >
+          <Modal aria-labelledby="filter-sheet-title" onDismiss={() => setSheetOpen(false)} className="flex items-end justify-center md:items-center md:p-4">
             <motion.div
               initial={reduce ? false : { opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={reduce ? undefined : { opacity: 0 }}
               onClick={() => setSheetOpen(false)}
-              className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
+              className="absolute inset-0 bg-black/45"
             />
-
             <motion.div
-              initial={reduce ? false : { y: "100%" }}
-              animate={{ y: 0 }}
-              exit={reduce ? undefined : { y: "100%" }}
-              transition={{ type: "spring", stiffness: 360, damping: 36 }}
-              className="absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-3xl border-t border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-elevated)]"
+              initial={reduce ? false : { y: 24, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={reduce ? undefined : { y: 24, opacity: 0 }}
+              transition={{ duration: reduce ? 0 : 0.18 }}
+              className="relative flex max-h-[calc(100dvh-var(--safe-area-top)-1rem)] w-full max-w-md flex-col rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] md:rounded-2xl"
             >
-              <div className="flex items-center justify-center pt-3">
-                <span className="h-1 w-10 rounded-full bg-[var(--border-strong)]" aria-hidden="true" />
-              </div>
-
-              <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5">
-                <h2 id="filter-sheet-title" className="text-base font-bold text-[var(--ink)]">
-                  Filters &amp; sort
-                </h2>
-                <button
-                  type="button"
-                  aria-label="Close filters"
-                  onClick={() => setSheetOpen(false)}
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-subtle)] text-[var(--ink)]"
-                >
-                  <X className="h-4 w-4" weight="bold" aria-hidden="true" />
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-1.5">
+                <h2 id="filter-sheet-title" className="text-base font-bold">Filters &amp; sort</h2>
+                <button type="button" aria-label="Close filters" onClick={() => setSheetOpen(false)}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--surface-subtle)]">
+                  <X className="size-5" aria-hidden="true" />
                 </button>
               </div>
-
-              <div className="grid gap-6 overflow-y-auto px-5 py-5">
-                <div className="grid gap-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                    Town
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setDraftLocationId("")}
-                      className={`h-9 rounded-full border px-3.5 text-sm font-semibold ${
-                        draftLocationId === ""
-                          ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]"
-                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)]"
-                      }`}
-                    >
-                      All towns
-                    </button>
-                    {locations.map((loc) => (
-                      <button
-                        key={loc.id}
-                        type="button"
-                        onClick={() => setDraftLocationId(loc.id)}
-                        className={`h-9 rounded-full border px-3.5 text-sm font-semibold ${
-                          draftLocationId === loc.id
-                            ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]"
-                            : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)]"
-                        }`}
-                      >
-                        {loc.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid gap-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                    When
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {timeframeOptions.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setDraftTimeframe(opt.value)}
-                        className={`h-9 rounded-full border px-3.5 text-sm font-semibold ${
-                          draftTimeframe === opt.value
-                            ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]"
-                            : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)]"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid gap-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                    Format
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {formatOptions.map((opt) => (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => setDraftType(opt.value)}
-                        className={`h-9 rounded-full border px-3.5 text-sm font-semibold ${
-                          draftType === opt.value
-                            ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]"
-                            : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)]"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="grid gap-2.5">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                    Sort by
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {sortOptions.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setDraftSort(opt.value)}
-                        className={`h-9 rounded-full border px-3.5 text-sm font-semibold ${
-                          draftSort === opt.value
-                            ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]"
-                            : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)]"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              <div className="grid min-h-0 gap-3 overflow-y-auto overscroll-contain px-4 py-4">
+                {filterFields.map((field) => (
+                  <label key={field.label} className="grid min-w-0 gap-1.5 text-sm font-semibold">
+                    {field.label}
+                    <select value={field.draft} onChange={(event) => field.stage(event.target.value)} className={inputBaseClasses}>
+                      {field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                  </label>
+                ))}
               </div>
-
-              <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="md"
-                  onClick={() => {
-                    setDraftLocationId(defaultTownId);
-                    setDraftType("");
-                    setDraftTimeframe("upcoming");
-                    setDraftSort("upcoming");
-                  }}
-                >
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] px-4 pt-2 pb-[calc(0.5rem+var(--safe-area-bottom))]">
+                <Button type="button" variant="ghost" onClick={() => {
+                  setDraftLocationId(defaultTownId);
+                  setDraftType("");
+                  setDraftTimeframe("upcoming");
+                  setDraftSort("upcoming");
+                }}>
                   Reset
                 </Button>
-                <Button type="button" variant="primary" size="md" onClick={applyFilterSheet}>
-                  Show results
-                </Button>
+                <Button type="button" onClick={applyFilterSheet}>Show results</Button>
               </div>
             </motion.div>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
     </div>

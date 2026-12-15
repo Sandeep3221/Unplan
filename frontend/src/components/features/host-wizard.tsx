@@ -464,7 +464,7 @@ export function HostWizard({
             <CheckCircle className="h-7 w-7" weight="fill" aria-hidden="true" />
           </div>
           <div className="grid gap-2">
-            <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+            <h1 className="text-2xl font-bold tracking-tight md:text-3xl">
               {editId && experienceStatus === "PUBLISHED"
                 ? "Changes saved."
                 : "Your plan is live."}
@@ -509,20 +509,18 @@ export function HostWizard({
   const selectedLocation = locations.find((l) => l.id === locationId);
 
   return (
-    <div className="mx-auto max-w-2xl pb-6">
+    <div className="mx-auto min-w-0 max-w-2xl">
       {/* Compact Header & Thin Progress Track */}
-      <div className="grid gap-3 pb-6">
+      <div className="grid gap-1 pb-5">
         <div className="flex items-center justify-between text-xs font-semibold text-[var(--ink-muted)]">
           <span>{experienceStatus === "PUBLISHED" ? "Editing plan" : "New experience"}</span>
-          <span className="font-mono">Step {step} of 5</span>
+          <span className="tabular-nums">Step {step} of 5</span>
         </div>
 
         <div
           className="grid grid-cols-5 gap-1.5"
-          role="progressbar"
-          aria-valuenow={step}
-          aria-valuemin={1}
-          aria-valuemax={5}
+          role="group"
+          aria-label={`Hosting steps, step ${step} of 5`}
         >
           {[1, 2, 3, 4, 5].map((index) => (
             <button
@@ -535,7 +533,9 @@ export function HostWizard({
                 }
               }}
               aria-label={`Step ${index}: ${stepTitles[index - 1]}`}
-              className="py-1"
+              aria-current={index === step ? "step" : undefined}
+              disabled={index >= step}
+              className="flex min-h-11 items-center rounded-sm"
             >
               <span
                 className={`block h-1 w-full rounded-full transition-colors duration-200 ${
@@ -552,13 +552,13 @@ export function HostWizard({
       </div>
 
       {/* Main Form Body (borderless on mobile, subtle container on sm+) */}
-      <div className="sm:rounded-2xl sm:border sm:border-[var(--border)] sm:bg-[var(--surface)] sm:p-7">
+      <div className="min-w-0 md:rounded-2xl md:border md:border-[var(--border)] md:bg-[var(--surface)] md:p-6">
         <AnimatePresence mode="wait">
           <motion.div
             key={step}
-            initial={reduce ? false : { opacity: 0, x: 10 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={reduce ? undefined : { opacity: 0, x: -10 }}
+            initial={reduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reduce ? undefined : { opacity: 0 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             className="grid gap-6"
           >
@@ -579,7 +579,7 @@ export function HostWizard({
                       onChange={(e) => setCommunityId(e.target.value)}
                       className={inputBaseClasses}
                     >
-                      <option value="">Personal plan (public across Unplan)</option>
+                      <option value="">Personal plan (public)</option>
                       {manageableCommunities.map((club) => (
                         <option key={club.id} value={club.id}>
                           {club.name} ({club.visibility === "PRIVATE" ? "Private club" : "Public club"})
@@ -605,7 +605,7 @@ export function HostWizard({
                   onChange={(e) => setTitle(e.target.value)}
                 />
 
-                <fieldset className="grid gap-2.5">
+                <fieldset className="grid min-w-0 gap-2.5">
                   <legend className="text-sm font-semibold text-[var(--ink)]">Category</legend>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {categories.map((cat) => {
@@ -613,7 +613,7 @@ export function HostWizard({
                       return (
                         <label
                           key={cat.id}
-                          className={`flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[13px] font-semibold transition-all active:scale-[0.98] ${
+                          className={`flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 text-sm font-semibold focus-within:outline-2 focus-within:outline-[var(--accent)] transition-colors active:scale-[0.98] ${
                             selected
                               ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]"
                               : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
@@ -629,18 +629,18 @@ export function HostWizard({
                           />
                           <InterestIcon
                             name={cat.name}
-                            className={`h-4 w-4 ${
+                            className={`size-4 shrink-0 ${
                               selected ? "text-[var(--accent)]" : "text-[var(--ink-muted)]"
                             }`}
                           />
-                          <span className="truncate">{cat.name}</span>
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{cat.name}</span>
                         </label>
                       );
                     })}
                   </div>
                 </fieldset>
 
-                <fieldset className="grid gap-2.5">
+                <fieldset className="grid min-w-0 gap-2.5">
                   <legend className="text-sm font-semibold text-[var(--ink)]">Format</legend>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {experienceTypeOptions.map((opt) => {
@@ -648,7 +648,7 @@ export function HostWizard({
                       return (
                         <label
                           key={opt.value}
-                          className={`flex cursor-pointer flex-col gap-0.5 rounded-xl border p-3 transition-all ${
+                          className={`flex cursor-pointer flex-col gap-0.5 rounded-xl border p-3 focus-within:outline-2 focus-within:outline-[var(--accent)] transition-colors ${
                             selected
                               ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                               : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
@@ -761,7 +761,7 @@ export function HostWizard({
                           setStartsAtLocal(start);
                           setEndsAtLocal(end);
                         }}
-                        className="rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
+                        className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
                       >
                         {item.label}
                       </button>
@@ -798,7 +798,7 @@ export function HostWizard({
                   helperText="Between 1 and 500 participants."
                 />
 
-                <fieldset className="grid gap-2.5">
+                <fieldset className="grid min-w-0 gap-2.5">
                   <legend className="text-sm font-semibold text-[var(--ink)]">
                     Joining method
                   </legend>
@@ -808,7 +808,7 @@ export function HostWizard({
                       return (
                         <label
                           key={opt.value}
-                          className={`flex cursor-pointer flex-col gap-1 rounded-xl border p-3.5 transition-all ${
+                          className={`flex cursor-pointer flex-col gap-1 rounded-xl border p-3 focus-within:outline-2 focus-within:outline-[var(--accent)] transition-colors ${
                             selected
                               ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                               : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
@@ -1080,7 +1080,7 @@ export function HostWizard({
         )}
 
         {/* Sticky Mobile Action Bar / Desktop Footer */}
-        <div className="sticky bottom-[60px] -mx-4 mt-6 flex items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--nav-backdrop)] px-4 py-3 backdrop-blur-md sm:static sm:mx-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-5 sm:backdrop-blur-none">
+        <div className="sticky bottom-(--member-nav-height) -mx-4 mt-5 flex flex-wrap items-center justify-between gap-1.5 border-t border-[var(--border)] bg-[var(--canvas)] px-4 py-2 md:static md:mx-0 md:bg-transparent md:px-0 md:pb-0 md:pt-5 [@media(max-height:32rem)]:static">
           <div className="flex items-center gap-1.5">
             {step > 1 && (
               <Button
@@ -1095,7 +1095,7 @@ export function HostWizard({
                 }}
               >
                 <ArrowLeft className="h-4 w-4" weight="regular" aria-hidden="true" />
-                <span>Back</span>
+                <span className="sr-only sm:not-sr-only">Back</span>
               </Button>
             )}
             {experienceStatus === "DRAFT" && (

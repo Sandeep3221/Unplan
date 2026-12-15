@@ -5,6 +5,7 @@ const staging = process.env.UNPLAN_E2E_ORIGIN;
 export default defineConfig({
   testDir: "./tests/browser",
   testMatch: staging ? "**/staging.spec.ts" : "**/public.spec.ts",
+  outputDir: "./test-results/production",
   workers: 1,
   use: {
     baseURL: staging ?? baseURL,
@@ -13,7 +14,7 @@ export default defineConfig({
     screenshot: staging ? "off" : "only-on-failure",
   },
   webServer: staging ? undefined : {
-    command: "npm run start -- --hostname 127.0.0.1 --port 3131",
+    command: "node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3131",
     url: baseURL,
     timeout: 30_000,
     env: {

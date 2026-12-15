@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-for (const width of [360, 390, 430, 768, 1024, 1440]) {
+for (const width of [320, 360, 375, 390, 414, 430, 768, 1024, 1440]) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`landing fits ${width}px in ${colorScheme} and keeps keyboard access`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
@@ -26,6 +26,7 @@ for (const width of [360, 390, 430, 768, 1024, 1440]) {
         await expect(menu).toBeFocused();
         await expect(menu).toHaveAttribute("aria-expanded", "false");
       }
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
       await page.screenshot({ path: testInfo.outputPath("landing.png") });
     });
   }

@@ -23,7 +23,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 - Define semantic color tokens in `src/app/globals.css` (`--canvas`, `--surface`, `--surface-subtle`, `--surface-tint`, `--ink`, `--ink-secondary`, `--ink-muted`, `--border`, `--border-strong`, `--accent`, `--accent-hover`, `--accent-soft`, `--accent-ink`, `--success`, `--danger`).
 - Use Coral Vermilion (`--accent`: `#c83b26` light, `#f0644e` dark) as the single primary brand accent across public, auth, onboarding, and member pages.
 - Support both light and dark modes via `@media (prefers-color-scheme: dark)` and `[data-theme]` overrides toggled by `src/components/layout/theme-toggle.tsx`.
-- Keep corner radii consistent: `rounded-full` for buttons and filter pills, `rounded-xl` for form inputs and controls, `rounded-2xl` for cards, panels, and media frames.
+- Use `rounded-xl` for buttons, fields and mobile media frames, and `rounded-2xl` for larger desktop panels and sheets. Reserve full rounding for avatars, count badges and switches.
+- Use `--border` for dividers and `--border-control` for form controls that depend on a visible outline. Use `--accent-ink` and `--danger-ink` on their matching solid fills in both themes.
 - Use documented z-index constants from `src/lib/z-index.ts` instead of arbitrary `z-*` values.
 
 ### Typography, iconography, and assets
@@ -41,9 +42,13 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 ### Mobile-first authenticated UX and state discipline
 
 - Design authenticated member surfaces (`MemberShell`, `ExperienceBrowser`, `HostWizard`, `MemberMyActivities`, `HostParticipantsSheet`, `MemberCommunities`, `CommunityCreateForm`, `MemberProfile`, `ProfileEditor`, `MessagingWorkspace`, `NotificationsCentre`, `NotificationPreferencesView`, `SafetyPortal`, `ReportSheet`, `/experiences/[slug]`, `/communities/[slug]`, `/users/[username]`, `/messages`, `/notifications`, `/safety`, `/guidelines`) primarily for `390px` mobile width, adapting cleanly to tablet (`768px`) and desktop (`1440px`). Admin staff routes under `/admin` (`AdminShell`) intentionally use higher-density operational tables and confirmation dialogs, kept separate from the 5-tab consumer bottom navigation.
-- Keep `MemberShell` compact (`h-14` mobile header with town indicator, notification bell, and messages button + `58px` safe-area-aware 5-tab bottom navigation bar on `< md`: `Discover`, `Clubs`, `Host`, `Activities`, `Profile`, with a 1-tap `Nearby`/`Explore` switch on `Discover`; 6 single-line pill nav items on `>= md`).
+- Keep the compact member header to the full brand, Messages and Notifications on phones. Put theme, sign-out and role-gated staff access in Profile. At tablet widths keep all six desktop destinations visible and let the labels carry navigation until the icons fit.
+- Use 16px phone gutters. Align scrollable rails to that inset and let their overflow scroll inside the rail. Keep the five equal-width tabs (`Discover`, `Clubs`, `Host`, `Activities`, `Profile`) in one 56px row, plus the divider and bottom inset. Use `--member-nav-height` for main padding and sticky form offsets. Thread routes use their own safe-area-aware composer.
+- Keep frequent controls at 44px or larger on phones, including icon actions and close controls. Use 16px text in mobile form fields, allow long names and status rows to wrap, and return sticky form actions to document flow on short viewports.
 - Prefer photography-first `4:3` borderless `LiveExperienceCard` layouts and hairline-divided sections over nested bordered SaaS cards. Keep bookmark buttons in card metadata rows rather than floating badges over photos, and avoid nested interactive links/buttons.
 - Use progressive disclosure (`Mobile Filter Bottom Sheet` on `< md`, compact inline toolbar on `>= md`) instead of stacking multiple filter dropdowns on mobile.
+- Keep town context and Nearby/Explore together in discovery. Use one search field, one filter action and one category rail. Show active filters and keep staged changes reversible.
+- Use the shared native `Modal` for blocking dialogs. Give the dialog an accessible name, keep a visible close or cancel action, and bound the scrollable panel by the dynamic viewport and safe areas. Use real buttons for filters with `aria-pressed`.
 - Maintain strictly mutually exclusive `loading`, `error`, `empty`, and `success` UI states (`LoadState = "loading" | "error" | "success"`). Never render empty-state messaging when an API request has failed.
 
 ### Feature boundaries and honest placeholders
@@ -60,3 +65,4 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 - Keep the CSP nonce on request-rendered page scripts. Use the existing root service worker for offline fallback and Web Push. Never cache authenticated responses, restricted media or credentials.
 - Verify visual changes in both themes and at a narrow and wide breakpoint. Protect the production browser build with fixture-only Playwright checks and label live-provider evidence separately.
+- Run `npm run test:e2e -- --config playwright.visual.config.ts` for the loopback visual fixtures. The fixture app is under `tests/visual-app` and is separate from the production route tree. Use `UNPLAN_VISUAL_CAPTURE=after` to save review screenshots. Browser emulation can check shorter viewports and synthetic insets. Record physical keyboard and installed PWA behavior only when verified on devices.

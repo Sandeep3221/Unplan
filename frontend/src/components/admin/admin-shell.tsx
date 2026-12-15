@@ -26,7 +26,7 @@ import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { authClient } from "@/lib/auth/client";
 import { closeRealtimeClient } from "@/lib/realtime/client";
-import { Z_INDEX } from "@/lib/z-index";
+import { Modal } from "@/components/ui/modal";
 import { account } from "@/services/account";
 import type { PlatformRole, Profile } from "@/types/profile";
 
@@ -161,7 +161,8 @@ export function AdminShell({
             key={item.href}
             href={item.href}
             onClick={() => setMobileMenuOpen(false)}
-            className={`flex min-h-[38px] items-center gap-2.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+            aria-current={active ? "page" : undefined}
+            className={`flex min-h-11 md:min-h-[38px] items-center gap-2.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
               active
                 ? "bg-[var(--accent-soft)] text-[var(--accent)]"
                 : "text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
@@ -177,7 +178,7 @@ export function AdminShell({
 
   return (
     <AdminContext.Provider value={{ profile, role }}>
-      <div className="min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)] md:grid md:grid-cols-[232px_1fr]">
+      <div className="min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)] md:grid md:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[14.5rem_minmax(0,1fr)]">
         {/* Desktop Sidebar */}
         <aside className="hidden border-r border-[var(--border)] bg-[var(--surface)] md:flex md:flex-col md:justify-between">
           <div>
@@ -211,20 +212,20 @@ export function AdminShell({
 
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
-          <div style={{ zIndex: Z_INDEX.mobileDrawer }} className="fixed inset-0 flex md:hidden">
+          <Modal aria-label="Admin menu" onDismiss={() => setMobileMenuOpen(false)} className="flex">
             <div
               onClick={() => setMobileMenuOpen(false)}
               className="fixed inset-0 bg-black/50"
             />
-            <div className="relative flex w-64 flex-col justify-between bg-[var(--surface)] shadow-[var(--shadow-elevated)]">
+            <div className="relative flex h-full w-64 max-w-[90vw] flex-col justify-between overflow-y-auto overscroll-contain bg-[var(--surface)] pt-(--safe-area-top) pb-(--safe-area-bottom)">
               <div>
                 <div className="flex h-14 items-center justify-between border-b border-[var(--border)] px-4">
-                  <Brand href="/admin" />
+                  <Brand href="/admin" className="shrink-0" />
                   <button
                     type="button"
                     aria-label="Close navigation"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink)]"
+                    className="inline-flex size-11 items-center justify-center rounded-lg text-[var(--ink)]"
                   >
                     <X className="h-4 w-4" weight="bold" aria-hidden="true" />
                   </button>
@@ -239,34 +240,42 @@ export function AdminShell({
                   <ArrowLeft className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
                   <span>Consumer app</span>
                 </Link>
+                <button type="button" onClick={() => void handleSignOut()}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-left text-xs font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]">
+                  <SignOut className="size-4" aria-hidden="true" /> Sign out
+                </button>
               </div>
             </div>
-          </div>
+          </Modal>
         )}
 
         <div className="flex min-w-0 flex-col">
-          <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-4 sm:px-6">
-            <div className="flex items-center gap-2.5">
+          <header className="flex min-h-[calc(3.5rem+var(--safe-area-top))] shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 pt-(--safe-area-top) sm:px-6">
+            <div className="flex min-w-0 items-center gap-1.5">
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setMobileMenuOpen(true)}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  setMobileMenuOpen(true);
+                }}
                 aria-label="Open admin menu"
-                className="md:hidden"
+                aria-haspopup="dialog"
+                className="size-11 shrink-0 px-0 md:hidden"
               >
                 <List className="h-4 w-4" weight="bold" aria-hidden="true" />
               </Button>
-              <h1 className="truncate text-sm font-extrabold tracking-tight text-[var(--ink)] sm:text-base">
+              <h1 className="min-w-0 text-sm font-bold [overflow-wrap:anywhere] tracking-tight text-[var(--ink)] sm:text-base">
                 {title}
               </h1>
             </div>
 
-            <div className="flex items-center gap-3">
-              <span className="hidden font-mono text-xs text-[var(--ink-muted)] sm:inline">
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="hidden max-w-32 truncate font-mono text-xs text-[var(--ink-muted)] sm:inline">
                 {profile.username ? `@${profile.username}` : profile.email}
               </span>
-              <ThemeToggle className="h-8 w-8" />
+              <ThemeToggle />
             </div>
           </header>
 

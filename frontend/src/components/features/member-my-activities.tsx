@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -29,7 +30,6 @@ import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { formatExperienceDate, formatExperienceScheduleRange } from "@/lib/date-time";
 import { InterestIcon } from "@/lib/interests";
-import { Z_INDEX } from "@/lib/z-index";
 import {
   cancelExperience,
   deleteDraftExperience,
@@ -447,10 +447,10 @@ export function MemberMyActivities() {
         {[1, 2, 3].map((row) => (
           <div key={row} className="flex items-center gap-4 py-4">
             <div className="h-20 w-24 shrink-0 animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
-            <div className="grid flex-1 gap-2">
+            <div className="grid min-w-0 flex-1 gap-2">
               <div className="h-3.5 w-20 animate-pulse rounded-full bg-[var(--surface-subtle)]" />
-              <div className="h-5 w-48 animate-pulse rounded-lg bg-[var(--surface-tint)]" />
-              <div className="h-3.5 w-36 animate-pulse rounded-lg bg-[var(--surface-subtle)]" />
+              <div className="h-5 w-48 max-w-full animate-pulse rounded-lg bg-[var(--surface-tint)]" />
+              <div className="h-3.5 w-36 max-w-full animate-pulse rounded-lg bg-[var(--surface-subtle)]" />
             </div>
           </div>
         ))}
@@ -480,16 +480,13 @@ export function MemberMyActivities() {
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 gap-4 md:gap-6">
       {/* Compact Header */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
             My Activities
           </h1>
-          <p className="mt-0.5 text-sm text-[var(--ink-secondary)]">
-            Plans you host, attend, or saved for later
-          </p>
         </div>
         <Link href="/home/host" className={buttonClasses({ variant: "primary", size: "sm" })}>
           <Plus className="h-4 w-4" weight="bold" aria-hidden="true" />
@@ -512,7 +509,7 @@ export function MemberMyActivities() {
               role="tab"
               aria-selected={active}
               onClick={() => handleSectionChange(tab.id)}
-              className={`relative min-h-[44px] flex-1 px-3 py-2.5 text-center text-sm font-semibold transition-colors sm:flex-initial sm:px-5 ${
+              className={`relative min-h-11 min-w-0 flex-1 px-1 py-2.5 text-center text-sm font-semibold transition-colors sm:flex-initial sm:px-5 ${
                 active
                   ? "text-[var(--ink)]"
                   : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
@@ -556,7 +553,7 @@ export function MemberMyActivities() {
           <div
             role="tablist"
             aria-label="Filter hosted activities"
-            className="no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 py-0.5 sm:mx-0 sm:px-0 md:flex-wrap"
+            className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-1 overflow-x-auto px-4 py-1 md:mx-0 md:flex-wrap md:px-0"
           >
             {hostingTabs.map((tab) => {
               const count = hostItems.filter((item) => matchesHostingTab(item, tab.id)).length;
@@ -568,7 +565,7 @@ export function MemberMyActivities() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setHostTab(tab.id)}
-                  className={`inline-flex h-9 shrink-0 snap-start items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors ${
+                  className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 rounded-lg px-2.5 text-sm focus-visible:outline-offset-[-2px] font-semibold transition-colors ${
                     active
                       ? "bg-[var(--ink)] text-[var(--canvas)]"
                       : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
@@ -593,7 +590,7 @@ export function MemberMyActivities() {
             })}
 
           {hostLoadState === "success" && filteredHost.length === 0 && (
-            <div className="border-t border-[var(--border)] py-10 sm:py-14 sm:text-center">
+            <div className="border-t border-[var(--border)] py-6 sm:py-9">
               <h2 className="text-lg font-bold text-[var(--ink)]">
                 {hostTab === "all" ? "No hosted plans yet" : `No ${hostTab} experiences`}
               </h2>
@@ -623,7 +620,7 @@ export function MemberMyActivities() {
                     key={exp.id}
                     className="flex flex-col justify-between gap-4 py-5 sm:flex-row sm:items-center"
                   >
-                    <div className="flex items-start gap-4">
+                    <div className="flex min-w-0 items-start gap-3">
                       <div className="relative h-20 w-24 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-subtle)] sm:h-24 sm:w-32">
                         <AuthorizedThumbnail experience={exp} />
                       </div>
@@ -642,7 +639,7 @@ export function MemberMyActivities() {
                           )}
                         </div>
 
-                        <h2 className="truncate text-base font-bold tracking-[-0.015em] text-[var(--ink)] sm:text-lg">
+                        <h2 className="text-base leading-snug font-bold tracking-tight [overflow-wrap:anywhere] text-[var(--ink)] sm:text-lg">
                           {exp.title || "Untitled draft"}
                         </h2>
 
@@ -865,7 +862,7 @@ export function MemberMyActivities() {
                     key={item.participation.id}
                     className="flex flex-col justify-between gap-4 py-5 sm:flex-row sm:items-center"
                   >
-                    <div className="flex items-start gap-4">
+                    <div className="flex min-w-0 items-start gap-3">
                       <Link
                         href={`/experiences/${exp.slug}`}
                         className="relative h-20 w-24 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-subtle)] sm:h-24 sm:w-32"
@@ -901,7 +898,7 @@ export function MemberMyActivities() {
 
                         <Link
                           href={`/experiences/${exp.slug}`}
-                          className="truncate text-base font-bold tracking-[-0.015em] text-[var(--ink)] hover:text-[var(--accent)] sm:text-lg"
+                          className="text-base leading-snug font-bold tracking-tight [overflow-wrap:anywhere] text-[var(--ink)] hover:text-[var(--accent)] sm:text-lg"
                         >
                           {exp.title || "Experience"}
                         </Link>
@@ -1028,7 +1025,7 @@ export function MemberMyActivities() {
                     key={p.id}
                     className="flex flex-col justify-between gap-4 py-5 sm:flex-row sm:items-center"
                   >
-                    <div className="flex items-start gap-4">
+                    <div className="flex min-w-0 items-start gap-3">
                       <Link
                         href={`/experiences/${exp.slug}`}
                         className="relative h-20 w-24 shrink-0 overflow-hidden rounded-xl bg-[var(--surface-subtle)] sm:h-24 sm:w-32"
@@ -1052,7 +1049,7 @@ export function MemberMyActivities() {
 
                         <Link
                           href={`/experiences/${exp.slug}`}
-                          className="truncate text-base font-bold tracking-[-0.015em] text-[var(--ink)] hover:text-[var(--accent)] sm:text-lg"
+                          className="text-base leading-snug font-bold tracking-tight [overflow-wrap:anywhere] text-[var(--ink)] hover:text-[var(--accent)] sm:text-lg"
                         >
                           {exp.title || "Experience"}
                         </Link>
@@ -1192,12 +1189,10 @@ export function MemberMyActivities() {
 
       {/* Draft preview modal / bottom sheet */}
       {previewItem && (
-        <div
-          role="dialog"
-          aria-modal="true"
+        <Modal
+          onDismiss={() => setPreviewItem(null)}
           aria-labelledby="draft-preview-title"
-          style={{ zIndex: Z_INDEX.mobileDrawer }}
-          className="fixed inset-0 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+          className="flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
         >
           <div className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-elevated)] sm:rounded-2xl">
             <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
@@ -1261,19 +1256,17 @@ export function MemberMyActivities() {
               </Link>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Confirmation bottom sheet / modal */}
       {confirmAction && (
-        <div
-          role="dialog"
-          aria-modal="true"
+        <Modal
+          onDismiss={() => busyId !== confirmAction.experienceId && setConfirmAction(null)}
           aria-labelledby="confirm-action-title"
-          style={{ zIndex: Z_INDEX.mobileDrawer }}
-          className="fixed inset-0 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+          className="flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
         >
-          <div className="w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-elevated)] sm:rounded-2xl">
+          <div className="max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-elevated)] sm:rounded-2xl">
             <h3 id="confirm-action-title" className="text-lg font-bold text-[var(--ink)]">
               {confirmAction.kind === "delete"
                 ? "Delete this draft permanently?"
@@ -1292,7 +1285,7 @@ export function MemberMyActivities() {
                     ? `Your pending request for "${confirmAction.title}" will be withdrawn.`
                     : `Your confirmed spot in "${confirmAction.title}" will be released.`}
             </p>
-            <div className="mt-6 flex justify-end gap-2.5 pb-[env(safe-area-inset-bottom)] sm:pb-0">
+            <div className="mt-6 flex flex-wrap justify-end gap-2.5 pb-[env(safe-area-inset-bottom)] sm:pb-0">
               <Button
                 type="button"
                 variant="secondary"
@@ -1319,7 +1312,7 @@ export function MemberMyActivities() {
               </Button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

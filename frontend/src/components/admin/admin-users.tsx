@@ -53,17 +53,18 @@ export function AdminUsersPage() {
           }}
           className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3"
         >
-          <div className="relative min-w-[200px] flex-1">
+          <div className="relative min-w-0 flex-[1_1_12rem]">
             <MagnifyingGlass
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
               aria-hidden="true"
             />
             <input
               type="search"
+              aria-label="Search users"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Search username or display name..."
-              className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--canvas)] pl-9 pr-3 text-xs text-[var(--ink)]"
+              placeholder="Search users"
+              className="min-h-11 w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] pl-9 pr-3 text-xs text-[var(--ink)]"
             />
           </div>
           <select
@@ -74,7 +75,7 @@ export function AdminUsersPage() {
               setPage(1);
               setStatus(e.target.value);
             }}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
           >
             <option value="">All statuses</option>
             <option value="ACTIVE">Active</option>
@@ -88,7 +89,7 @@ export function AdminUsersPage() {
               setPage(1);
               setRoleFilter(e.target.value);
             }}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
           >
             <option value="">All roles</option>
             <option value="USER">USER</option>
@@ -126,7 +127,8 @@ export function AdminUsersPage() {
         )}
 
         {state === "success" && (
-          <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <div role="region" aria-label="Users table" tabIndex={0}
+            className="max-w-full overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="border-b border-[var(--border)] bg-[var(--canvas)] text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
                 <tr>

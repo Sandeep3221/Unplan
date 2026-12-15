@@ -91,17 +91,18 @@ export function AdminExperiencesPage() {
           }}
           className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3"
         >
-          <div className="relative min-w-[200px] flex-1">
+          <div className="relative min-w-0 flex-[1_1_12rem]">
             <MagnifyingGlass
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
               aria-hidden="true"
             />
             <input
               type="search"
+              aria-label="Search users"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search title, destination, slug, or host..."
-              className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--canvas)] pl-9 pr-3 text-xs text-[var(--ink)]"
+              className="min-h-11 w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] pl-9 pr-3 text-xs text-[var(--ink)]"
             />
           </div>
           <select
@@ -112,7 +113,7 @@ export function AdminExperiencesPage() {
               setPage(1);
               setStatus(e.target.value);
             }}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
           >
             <option value="">All lifecycles</option>
             <option value="PUBLISHED">Published</option>
@@ -127,7 +128,7 @@ export function AdminExperiencesPage() {
               setPage(1);
               setModerationStatus(e.target.value);
             }}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
           >
             <option value="">All visibility</option>
             <option value="VISIBLE">Visible</option>
@@ -147,7 +148,8 @@ export function AdminExperiencesPage() {
         )}
 
         {state === "success" && (
-          <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <div role="region" aria-label="Experiences table" tabIndex={0}
+            className="max-w-full overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="border-b border-[var(--border)] bg-[var(--canvas)] text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
                 <tr>
@@ -360,7 +362,7 @@ export function AdminCommunitiesPage() {
               setPage(1);
               setModerationStatus(e.target.value);
             }}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
           >
             <option value="">All visibility</option>
             <option value="VISIBLE">Visible</option>
@@ -379,7 +381,8 @@ export function AdminCommunitiesPage() {
         )}
 
         {state === "success" && (
-          <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <div role="region" aria-label="Communities table" tabIndex={0}
+            className="max-w-full overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="border-b border-[var(--border)] bg-[var(--canvas)] text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
                 <tr>
@@ -538,7 +541,7 @@ export function AdminModerationLogPage() {
               setPage(1);
               setActionType(e.target.value);
             }}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-2.5 text-xs text-[var(--ink)]"
           >
             <option value="">All action types</option>
             <option value="HIDE_CONTENT">HIDE_CONTENT</option>
@@ -555,7 +558,8 @@ export function AdminModerationLogPage() {
           <div className="rounded-xl bg-[var(--danger-soft)] p-4 text-xs text-[var(--danger)]">{error}</div>
         )}
         {state === "success" && (
-          <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <div role="region" aria-label="Moderated content table" tabIndex={0}
+            className="max-w-full overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="border-b border-[var(--border)] bg-[var(--canvas)] text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
                 <tr>

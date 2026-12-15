@@ -45,28 +45,28 @@ export default async function HomePage() {
       <a className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:m-3 focus:bg-[var(--surface)] focus:p-3" href="#main-content">Skip to content</a>
       <PublicNav />
 
-      <main id="main-content" tabIndex={-1}>
+      <main id="main-content" tabIndex={-1} className="scroll-mt-[calc(4rem+var(--safe-area-top))]">
         {/* Asymmetric Split Hero */}
-        <section className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 lg:px-8 lg:pb-24 lg:pt-14">
-          <div className="grid items-center gap-10 lg:grid-cols-[1.02fr_1fr] lg:gap-14">
+        <section className="mx-auto max-w-7xl px-4 pb-10 pt-6 sm:px-6 sm:pb-16 sm:pt-10 lg:px-8 lg:pb-24 lg:pt-14">
+          <div className="grid min-w-0 items-center gap-6 lg:grid-cols-[1.02fr_1fr] lg:gap-14">
             <div className="flex flex-col items-start">
               <HeroEntrance delay={0}>
-                <p className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--accent)]">
+                <p className="text-xs font-semibold text-[var(--accent)]">
                   North Bengal and beyond
                 </p>
               </HeroEntrance>
               <HeroEntrance delay={0.05}>
-                <h1 className="mt-4 text-4xl font-extrabold tracking-[-0.035em] leading-[1.08] text-[var(--ink)] sm:text-5xl lg:text-[3.5rem]">
+                <h1 className="mt-2 text-4xl leading-[1.08] font-bold tracking-[-0.035em] text-[var(--ink)] sm:text-5xl lg:text-[3.5rem]">
                   Life happens when you go out.
                 </h1>
               </HeroEntrance>
               <HeroEntrance delay={0.1}>
-                <p className="mt-5 max-w-[46ch] text-base leading-relaxed text-[var(--ink-secondary)] sm:text-lg">
+                <p className="mt-3 max-w-[46ch] text-base leading-relaxed text-[var(--ink-secondary)] sm:text-lg">
                   Discover local experiences, meet like-minded people nearby, and make real-world
                   plans worth remembering.
                 </p>
               </HeroEntrance>
-              <HeroEntrance delay={0.15} className="mt-8 flex flex-wrap items-center gap-3">
+              <HeroEntrance delay={0.15} className="mt-5 flex flex-wrap items-center gap-2 sm:mt-8 sm:gap-3">
                 <Link
                   href="/home/discover"
                   className={buttonClasses({ variant: "primary", size: "lg" })}
@@ -84,7 +84,7 @@ export default async function HomePage() {
             </div>
 
             <HeroEntrance delay={0.12}>
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-subtle)] shadow-[var(--shadow-elevated)]">
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[var(--surface-subtle)]">
                 <Image
                   src={heroTrailImg}
                   alt="Four friends walking along a sunlit mountain ridge trail above green tea gardens in Darjeeling"

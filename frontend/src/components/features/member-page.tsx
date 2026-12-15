@@ -25,7 +25,7 @@ import type { Profile } from "@/types/profile";
 
 function MemberSkeleton({ isOnboarding }: { isOnboarding: boolean }) {
   return (
-    <div role="status" aria-label="Loading your profile" className="grid gap-8">
+    <div role="status" aria-label="Loading your profile" className="grid grid-cols-1 gap-4 md:gap-6">
       <span className="sr-only">Loading your profile...</span>
       {isOnboarding ? (
         <div className="mx-auto w-full max-w-2xl space-y-6 py-8">
@@ -34,10 +34,10 @@ function MemberSkeleton({ isOnboarding }: { isOnboarding: boolean }) {
         </div>
       ) : (
         <>
-          <div className="grid gap-3 border-b border-[var(--border)] pb-8">
-            <div className="h-4 w-40 animate-pulse rounded-full bg-[var(--surface-tint)]" />
-            <div className="h-10 w-72 max-w-full animate-pulse rounded-xl bg-[var(--surface-tint)]" />
-            <div className="h-5 w-96 max-w-full animate-pulse rounded-lg bg-[var(--surface-subtle)]" />
+          <div className="grid grid-cols-1 gap-3 border-b border-[var(--border)] pb-4">
+            <div className="h-4 w-2/5 max-w-40 animate-pulse rounded-full bg-[var(--surface-tint)]" />
+            <div className="h-10 w-3/4 max-w-72 animate-pulse rounded-xl bg-[var(--surface-tint)]" />
+            <div className="h-5 w-4/5 max-w-96 animate-pulse rounded-lg bg-[var(--surface-subtle)]" />
           </div>
           <div className="h-64 animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--surface)]" />
         </>
@@ -170,7 +170,12 @@ export function MemberPage({
             onCancel={() => setEditing(false)}
           />
         ) : section === "profile" ? (
-          <MemberProfile profile={profile} onEdit={() => setEditing(true)} />
+          <MemberProfile
+            profile={profile}
+            onEdit={() => setEditing(true)}
+            signingOut={signingOut}
+            onLogout={logout}
+          />
         ) : section === "discover" ? (
           <MemberDiscover profile={profile} />
         ) : section === "explore" ? (

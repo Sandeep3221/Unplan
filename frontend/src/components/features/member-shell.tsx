@@ -13,7 +13,6 @@ import {
   Compass,
   GearSix,
   MagnifyingGlass,
-  MapPin,
   PlusCircle,
   ShieldCheck,
   SignOut,
@@ -53,16 +52,15 @@ export const desktopNavItems = [
 ] as const;
 
 export const mobileNavItems = [
-  { path: "discover", label: "Discover", mobileLabel: "Discover", icon: Compass },
-  { path: "communities", label: "Communities", mobileLabel: "Clubs", icon: UsersThree },
-  { path: "host", label: "Host", mobileLabel: "Host", icon: PlusCircle },
+  { path: "discover", mobileLabel: "Discover", icon: Compass },
+  { path: "communities", mobileLabel: "Clubs", icon: UsersThree },
+  { path: "host", mobileLabel: "Host", icon: PlusCircle },
   {
     path: "my-activities",
-    label: "My Activities",
     mobileLabel: "Activities",
     icon: CalendarBlank,
   },
-  { path: "profile", label: "Profile", mobileLabel: "Profile", icon: User },
+  { path: "profile", mobileLabel: "Profile", icon: User },
 ] as const;
 
 function AvatarBadge({ profile }: { profile: Profile | null }) {
@@ -108,6 +106,7 @@ export function MemberShell({
   const router = useRouter();
   const isOnboarding = section === "onboarding";
   const isMessagesRoute = section === "messages" || section === "messages-thread";
+  const hasMobileNav = !isOnboarding && section !== "messages-thread";
   const isNotificationsRoute =
     section === "notifications" || section === "notifications-settings";
   const [menuOpen, setMenuOpen] = useState(false);
@@ -116,8 +115,22 @@ export function MemberShell({
   const [unreadNotifs, setUnreadNotifs] = useState(0);
   const [recentNotifs, setRecentNotifs] = useState<NotificationItem[]>([]);
   const [recentLoading, setRecentLoading] = useState(false);
+  const [recentError, setRecentError] = useState(false);
+  const [chatViewportHeight, setChatViewportHeight] = useState<number>();
   const menuRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isMessagesRoute || !window.visualViewport) return;
+    const viewport = window.visualViewport;
+    function fitChatViewport() {
+      // Mobile Safari can resize the visual viewport while keeping the layout viewport fixed.
+      setChatViewportHeight(viewport.scale === 1 ? Math.floor(viewport.height) : undefined);
+    }
+    fitChatViewport();
+    viewport.addEventListener("resize", fitChatViewport);
+    return () => viewport.removeEventListener("resize", fitChatViewport);
+  }, [isMessagesRoute]);
 
   useEffect(() => {
     if (isOnboarding || !profile?.onboardingComplete) return;
@@ -191,7 +204,10 @@ export function MemberShell({
       }
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setNotifOpen(false);
+      if (event.key === "Escape") {
+        setNotifOpen(false);
+        notifRef.current?.querySelector("button")?.focus();
+      }
     }
     document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -206,11 +222,12 @@ export function MemberShell({
     setNotifOpen(nextOpen);
     if (!nextOpen) return;
     setRecentLoading(true);
+    setRecentError(false);
     try {
       const res = await listNotifications({ filter: "all", limit: 6 });
       setRecentNotifs(res.items);
     } catch {
-      // Fall back cleanly inside panel
+      setRecentError(true);
     } finally {
       setRecentLoading(false);
     }
@@ -256,7 +273,10 @@ export function MemberShell({
       }
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setMenuOpen(false);
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+        menuRef.current?.querySelector("button")?.focus();
+      }
     }
     document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -267,27 +287,19 @@ export function MemberShell({
   }, [menuOpen]);
 
   return (
-    <div className="min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)]">
+    <div
+      className={isMessagesRoute ? "flex h-dvh flex-col bg-[var(--canvas)]" : "min-h-dvh bg-[var(--canvas)]"}
+      style={isMessagesRoute ? { height: chatViewportHeight } : undefined}
+    >
       <header
         style={{ zIndex: Z_INDEX.stickyHeader }}
-        className="sticky top-0 border-b border-[var(--border)] bg-[var(--nav-backdrop)] backdrop-blur-md"
+        className="sticky top-0 shrink-0 border-b border-[var(--border)] bg-[var(--canvas)] pt-(--safe-area-top)"
       >
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 md:h-16 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <Brand href={isOnboarding ? "/onboarding" : "/home/discover"} />
-            {!isOnboarding && profile?.location?.name && (
-              <Link
-                href="/home/discover"
-                className="inline-flex min-w-0 items-center gap-1 rounded-full bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)] md:hidden"
-              >
-                <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" weight="fill" aria-hidden="true" />
-                <span className="truncate">{profile.location.name}</span>
-              </Link>
-            )}
-          </div>
+        <div className="mx-auto flex min-h-14 max-w-6xl items-center justify-between gap-2 px-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] md:min-h-16 xl:px-8">
+          <Brand href={isOnboarding ? "/onboarding" : "/home/discover"} className="min-h-11 shrink-0 whitespace-nowrap" />
 
           {!isOnboarding && (
-            <nav aria-label="Application" className="hidden items-center gap-1 md:flex">
+            <nav aria-label="Application" className="hidden min-w-0 items-center gap-0.5 md:flex lg:gap-1">
               {desktopNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = section === item.path;
@@ -296,7 +308,7 @@ export function MemberShell({
                     key={item.path}
                     href={`/home/${item.path}`}
                     aria-current={active ? "page" : undefined}
-                    className={`relative inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-sm font-semibold transition-colors ${
+                    className={`relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-semibold lg:px-2.5 lg:text-sm xl:px-3.5 transition-colors ${
                       active
                         ? "text-[var(--ink)]"
                         : "text-[var(--ink-secondary)] hover:text-[var(--ink)]"
@@ -311,7 +323,7 @@ export function MemberShell({
                       />
                     )}
                     <Icon
-                      className={`relative z-10 h-4 w-4 ${
+                      className={`relative z-10 hidden size-4 shrink-0 lg:block ${
                         active ? "text-[var(--accent)]" : "text-[var(--ink-muted)]"
                       }`}
                       weight={active ? "fill" : "regular"}
@@ -328,25 +340,43 @@ export function MemberShell({
             {!isOnboarding && (
               <>
                 <Link
+                  href="/messages"
+                  aria-label={unreadTotal > 0 ? `Messages (${unreadTotal} unread)` : "Messages"}
+                  aria-current={isMessagesRoute ? "page" : undefined}
+                  className={`relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl transition-colors active:bg-[var(--surface-tint)] hover:bg-[var(--surface-subtle)] md:size-9 ${
+                    isMessagesRoute ? "text-[var(--accent)]" : "text-[var(--ink)]"
+                  }`}
+                >
+                  <ChatCircleDots
+                    className="size-5"
+                    weight={isMessagesRoute ? "fill" : "regular"}
+                    aria-hidden="true"
+                  />
+                  {unreadTotal > 0 && (
+                    <span aria-hidden="true" className="absolute right-0 top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-0.5 text-[10px] font-bold tabular-nums text-[var(--accent-ink)] ring-2 ring-[var(--canvas)]">
+                      {unreadTotal > 99 ? "99+" : unreadTotal}
+                    </span>
+                  )}
+                </Link>
+                <Link
                   href="/notifications"
                   aria-label={
                     unreadNotifs > 0
                       ? `Notifications (${unreadNotifs} unread)`
                       : "Notifications"
                   }
-                  className={`relative inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors md:hidden ${
-                    isNotificationsRoute
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)]"
+                  aria-current={isNotificationsRoute ? "page" : undefined}
+                  className={`relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl transition-colors active:bg-[var(--surface-tint)] hover:bg-[var(--surface-subtle)] md:hidden ${
+                    isNotificationsRoute ? "text-[var(--accent)]" : "text-[var(--ink)]"
                   }`}
                 >
                   <Bell
-                    className="h-4 w-4"
+                    className="size-5"
                     weight={isNotificationsRoute ? "fill" : "regular"}
                     aria-hidden="true"
                   />
                   {unreadNotifs > 0 && (
-                    <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)]">
+                    <span aria-hidden="true" className="absolute right-0 top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-0.5 text-[10px] font-bold tabular-nums text-[var(--accent-ink)] ring-2 ring-[var(--canvas)]">
                       {unreadNotifs > 99 ? "99+" : unreadNotifs}
                     </span>
                   )}
@@ -417,6 +447,10 @@ export function MemberShell({
                             <div className="h-10 animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
                             <div className="h-10 animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
                           </div>
+                        ) : recentError ? (
+                          <p role="alert" className="px-4 py-6 text-sm text-[var(--danger)]">
+                            Could not load recent notifications.
+                          </p>
                         ) : recentNotifs.length === 0 ? (
                           <p className="px-4 py-8 text-center text-xs text-[var(--ink-muted)]">
                             No notifications yet.
@@ -463,42 +497,21 @@ export function MemberShell({
                   )}
                 </div>
 
-                <Link
-                  href="/messages"
-                  aria-label={unreadTotal > 0 ? `Messages (${unreadTotal} unread)` : "Messages"}
-                  className={`relative inline-flex h-9 w-9 items-center justify-center rounded-full border transition-colors ${
-                    isMessagesRoute
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)]"
-                  }`}
-                >
-                  <ChatCircleDots
-                    className="h-4 w-4"
-                    weight={isMessagesRoute ? "fill" : "regular"}
-                    aria-hidden="true"
-                  />
-                  {unreadTotal > 0 && (
-                    <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)]">
-                      {unreadTotal > 99 ? "99+" : unreadTotal}
-                    </span>
-                  )}
-                </Link>
               </>
             )}
 
-            <ThemeToggle className="h-9 w-9" />
+            <ThemeToggle className="max-md:hidden" />
 
-            <div className="relative" ref={menuRef}>
+            <div className="relative hidden md:block" ref={menuRef}>
               <button
                 type="button"
                 onClick={() => setMenuOpen((prev) => !prev)}
                 aria-expanded={menuOpen}
-                aria-haspopup="menu"
                 aria-label="Account menu"
                 className="inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] pl-1 pr-2.5 text-sm font-semibold text-[var(--ink)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] active:scale-[0.98]"
               >
                 <AvatarBadge profile={profile} />
-                <span className="hidden max-w-[110px] truncate text-xs font-semibold sm:inline">
+                <span className="hidden max-w-24 truncate text-xs font-semibold xl:inline">
                   {profile?.displayName || "Account"}
                 </span>
                 <CaretDown
@@ -512,7 +525,6 @@ export function MemberShell({
 
               {menuOpen && (
                 <div
-                  role="menu"
                   style={{ zIndex: Z_INDEX.dropdown }}
                   className="absolute right-0 mt-2 w-56 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-elevated)]"
                 >
@@ -528,7 +540,6 @@ export function MemberShell({
                   {!isOnboarding && (
                     <>
                       <Link
-                        role="menuitem"
                         href="/home/profile"
                         onClick={() => setMenuOpen(false)}
                         className="mt-1 flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
@@ -537,7 +548,6 @@ export function MemberShell({
                         <span>My profile</span>
                       </Link>
                       <Link
-                        role="menuitem"
                         href="/safety"
                         onClick={() => setMenuOpen(false)}
                         className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
@@ -547,8 +557,7 @@ export function MemberShell({
                       </Link>
                       {profile?.role && profile.role !== "USER" && (
                         <Link
-                          role="menuitem"
-                          href="/admin"
+                            href="/admin"
                           onClick={() => setMenuOpen(false)}
                           className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]/50"
                         >
@@ -560,7 +569,6 @@ export function MemberShell({
                   )}
 
                   <button
-                    role="menuitem"
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
@@ -582,18 +590,28 @@ export function MemberShell({
       <main
         className={
           isMessagesRoute
-            ? "mx-auto max-w-6xl px-0 pb-0 pt-0 md:px-6 md:py-6 lg:px-8"
-            : "mx-auto max-w-6xl px-4 pb-24 pt-5 sm:px-6 md:pb-16 md:pt-8 lg:px-8"
+            ? `mx-auto flex min-h-0 w-full max-w-6xl flex-1 flex-col md:px-6 md:py-6 lg:px-8 ${hasMobileNav ? "pb-(--member-nav-height)" : ""}`
+            : `mx-auto max-w-6xl px-4 pt-4 md:px-6 md:pb-16 md:pt-8 lg:px-8 ${hasMobileNav ? "pb-[calc(var(--member-nav-height)+1rem)]" : "pb-6"}`
         }
       >
         {children}
+        {isOnboarding && (
+          <div className="mx-auto mt-6 flex max-w-2xl items-center justify-between border-t border-[var(--border)] pt-3 md:hidden">
+            <ThemeToggle />
+            <button type="button" disabled={signingOut} onClick={onLogout}
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-[var(--danger)] disabled:opacity-50">
+              <SignOut className="size-4" aria-hidden="true" />
+              {signingOut ? "Signing out..." : "Sign out"}
+            </button>
+          </div>
+        )}
       </main>
 
-      {!isOnboarding && section !== "messages-thread" && (
+      {hasMobileNav && (
         <nav
           aria-label="Mobile navigation"
           style={{ zIndex: Z_INDEX.stickyHeader }}
-          className="fixed inset-x-0 bottom-0 border-t border-[var(--border)] bg-[var(--nav-backdrop)] pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+          className="fixed inset-x-0 bottom-0 border-t border-[var(--border)] bg-[var(--canvas)] pb-(--safe-area-bottom) pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:hidden"
         >
           <div className="grid grid-cols-5">
             {mobileNavItems.map((item) => {
@@ -606,24 +624,17 @@ export function MemberShell({
                 <Link
                   key={item.path}
                   href={`/home/${item.path}`}
-                  aria-label={item.label}
                   aria-current={active ? "page" : undefined}
-                  className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold transition-transform active:scale-[0.95] ${
-                    active ? "text-[var(--ink)]" : "text-[var(--ink-muted)]"
+                  className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[0.6875rem] leading-tight font-semibold transition-colors focus-visible:outline-offset-[-3px] active:bg-[var(--surface-subtle)] ${
+                    active ? "text-[var(--accent)]" : "text-[var(--ink-secondary)]"
                   }`}
                 >
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-0 h-[2px] w-8 rounded-full bg-[var(--accent)]"
-                    />
-                  )}
                   <Icon
-                    className={`h-5 w-5 ${active ? "text-[var(--accent)]" : ""}`}
+                    className="size-[22px] shrink-0"
                     weight={active ? "fill" : "regular"}
                     aria-hidden="true"
                   />
-                  <span className="truncate">{item.mobileLabel}</span>
+                  <span className="max-w-full text-center [overflow-wrap:anywhere]">{item.mobileLabel}</span>
                 </Link>
               );
             })}

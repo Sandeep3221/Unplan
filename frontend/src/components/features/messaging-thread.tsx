@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,6 +16,7 @@ import {
   BellSlash,
   Check,
   Checks,
+  DotsThree,
   DotsThreeVertical,
   Flag,
   ImageSquare,
@@ -124,6 +126,8 @@ export function MessagingThread({
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
 
   // Composer & interaction state
+  const [actionMessageId, setActionMessageId] = useState<string | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
   const [replyTarget, setReplyTarget] = useState<MessageItem | null>(null);
   const [editingTarget, setEditingTarget] = useState<MessageItem | null>(null);
@@ -652,7 +656,7 @@ export function MessagingThread({
 
   if (loadState === "loading") {
     return (
-      <div className="flex h-full flex-col bg-[var(--canvas)] md:bg-[var(--surface)]" role="status" aria-label="Loading conversation">
+      <div className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--canvas)] md:bg-[var(--surface)]" role="status" aria-label="Loading conversation">
         <div className="flex items-center gap-3 border-b border-[var(--border)] px-4 py-3">
           <div className="h-10 w-10 animate-pulse rounded-full bg-[var(--surface-subtle)]" />
           <div className="grid gap-1.5">
@@ -712,15 +716,21 @@ export function MessagingThread({
 
   if (!conversation) return null;
 
+  const actionMessage = messages.find((message) => message.id === actionMessageId && !message.isDeleted);
+  const isOwnAction = Boolean(currentUsername) && actionMessage?.sender.username === currentUsername;
+  const canEditAction = isOwnAction && conversation.canWrite && Boolean(actionMessage?.content) &&
+    actionMessage !== undefined && nowMs - new Date(actionMessage.createdAt).getTime() <= EDIT_WINDOW_MS;
+  const actionClass = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-semibold hover:bg-[var(--surface-subtle)]";
+
   return (
     <div className="flex h-full flex-col bg-[var(--canvas)] md:bg-[var(--surface)]">
       {/* Thread Header */}
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
+      <header className="flex shrink-0 items-center justify-between gap-1 border-b border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 md:gap-3 md:px-4">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2.5">
           <Link
             href="/messages"
             aria-label="Back to messages"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] md:hidden"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)] md:hidden"
           >
             <ArrowLeft className="h-5 w-5" weight="regular" aria-hidden="true" />
           </Link>
@@ -730,20 +740,20 @@ export function MessagingThread({
             title={conversation.title}
             avatarUrl={conversation.avatarUrl}
             isPrivateContext={conversation.isPrivateContext}
-            sizeClass="h-10 w-10"
+            sizeClass="size-8 sm:size-9"
           />
 
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               {conversation.contextHref ? (
                 <Link
                   href={conversation.contextHref}
-                  className="truncate text-sm font-bold text-[var(--ink)] hover:text-[var(--accent)] sm:text-base"
+                  className="line-clamp-2 min-w-0 text-sm leading-tight font-bold [overflow-wrap:anywhere] hover:text-[var(--accent)]"
                 >
                   {conversation.title}
                 </Link>
               ) : (
-                <h2 className="truncate text-sm font-bold text-[var(--ink)] sm:text-base">
+                <h2 className="line-clamp-2 min-w-0 text-sm leading-tight font-bold [overflow-wrap:anywhere]">
                   {conversation.title}
                 </h2>
               )}
@@ -767,7 +777,7 @@ export function MessagingThread({
                     ? "Live"
                     : syncStatus === "reconnecting"
                       ? "Syncing"
-                      : "Polling"}
+                      : syncStatus === "connecting" ? "Connecting" : "Auto-refresh"}
                 </span>
               </span>
             </div>
@@ -779,25 +789,22 @@ export function MessagingThread({
             type="button"
             aria-label="Conversation options"
             aria-expanded={menuOpen}
-            aria-haspopup="menu"
             onClick={() => setMenuOpen((prev) => !prev)}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+            className="inline-flex size-11 items-center justify-center rounded-lg text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
           >
             <DotsThreeVertical className="h-5 w-5" weight="bold" aria-hidden="true" />
           </button>
 
           {menuOpen && (
             <div
-              role="menu"
               style={{ zIndex: Z_INDEX.dropdown }}
-              className="absolute right-0 mt-1.5 w-52 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-elevated)]"
+              className="absolute right-0 mt-1.5 max-h-[55dvh] w-52 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-elevated)]"
             >
               {conversation.contextHref && (
                 <Link
-                  role="menuitem"
                   href={conversation.contextHref}
                   onClick={() => setMenuOpen(false)}
-                  className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                  className="flex min-h-11 items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
                 >
                   <ArrowSquareOut className="h-4 w-4" weight="regular" aria-hidden="true" />
                   <span>
@@ -811,10 +818,9 @@ export function MessagingThread({
               )}
 
               <button
-                role="menuitem"
                 type="button"
                 onClick={() => void handleTogglePreference("muted")}
-                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
               >
                 {conversation.muted ? (
                   <Bell className="h-4 w-4" weight="regular" aria-hidden="true" />
@@ -825,10 +831,9 @@ export function MessagingThread({
               </button>
 
               <button
-                role="menuitem"
                 type="button"
                 onClick={() => void handleTogglePreference("archived")}
-                className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
               >
                 <Archive className="h-4 w-4" weight="regular" aria-hidden="true" />
                 <span>{conversation.archived ? "Move to inbox" : "Archive chat"}</span>
@@ -837,7 +842,6 @@ export function MessagingThread({
               {conversation.type === "DIRECT" && conversation.otherUser && (
                 <>
                   <button
-                    role="menuitem"
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
@@ -849,19 +853,18 @@ export function MessagingThread({
                           : "user",
                       });
                     }}
-                    className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--danger)]"
+                    className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--danger)]"
                   >
                     <Flag className="h-4 w-4" weight="regular" aria-hidden="true" />
                     <span>Report user</span>
                   </button>
                   <button
-                    role="menuitem"
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
                       setBlockConfirmOpen(true);
                     }}
-                    className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                    className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
                   >
                     <Prohibit className="h-4 w-4" weight="regular" aria-hidden="true" />
                     <span>Block user</span>
@@ -914,7 +917,7 @@ export function MessagingThread({
       {/* Message Timeline */}
       <div
         ref={scrollRef}
-        className="flex-1 overflow-y-auto px-3.5 py-4 sm:px-5"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-5"
       >
         {hasMoreOlder && (
           <div className="mb-4 flex justify-center">
@@ -931,7 +934,7 @@ export function MessagingThread({
         )}
 
         {messages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center py-12 text-center">
+          <div className="flex h-full flex-col items-center justify-center py-4 text-center">
             <p className="text-sm font-semibold text-[var(--ink)]">Start the conversation</p>
             <p className="mt-1 max-w-xs text-xs text-[var(--ink-muted)]">
               {conversation.type === "DIRECT"
@@ -940,7 +943,7 @@ export function MessagingThread({
             </p>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {messages.map((msg, idx) => {
               const prev = idx > 0 ? messages[idx - 1] : null;
               const showDayDivider =
@@ -952,17 +955,6 @@ export function MessagingThread({
                 msg.sender.displayName ||
                 (msg.sender.username ? `@${msg.sender.username}` : "Member");
 
-              const canEdit =
-                isMine &&
-                !msg.optimisticStatus &&
-                !msg.isDeleted &&
-                Boolean(msg.content) &&
-                conversation.canWrite &&
-                nowMs - new Date(msg.createdAt).getTime() <= EDIT_WINDOW_MS;
-
-              const canDelete =
-                isMine && !msg.optimisticStatus && !msg.isDeleted && conversation.canWrite;
-
               const isLatestMine = isMine && !msg.optimisticStatus && msg.seq === latestOwnSeq;
               const seenByOther =
                 conversation.type === "DIRECT" &&
@@ -971,8 +963,8 @@ export function MessagingThread({
               return (
                 <div key={msg.clientMutationId}>
                   {showDayDivider && (
-                    <div className="my-4 flex items-center justify-center">
-                      <span className="rounded-full bg-[var(--surface-subtle)] px-3 py-1 text-[11px] font-semibold text-[var(--ink-muted)]">
+                    <div className="my-3 flex items-center justify-center">
+                      <span className="text-xs font-semibold text-[var(--ink-secondary)]">
                         {formatChatDayLabel(msg.createdAt)}
                       </span>
                     </div>
@@ -985,13 +977,13 @@ export function MessagingThread({
                     }`}
                   >
                     {!isMine && (
-                      <div className="relative mb-5 h-7 w-7 shrink-0 overflow-hidden rounded-full bg-[var(--surface-tint)]">
+                      <div className="relative mb-5 size-6 shrink-0 overflow-hidden rounded-full bg-[var(--surface-tint)]">
                         {msg.sender.profileImageUrl ? (
                           <Image
                             unoptimized
                             referrerPolicy="no-referrer"
                             src={msg.sender.profileImageUrl}
-                            alt={senderName}
+                            alt=""
                             fill
                             className="object-cover"
                           />
@@ -1004,12 +996,12 @@ export function MessagingThread({
                     )}
 
                     <div
-                      className={`flex max-w-[82%] flex-col sm:max-w-[70%] ${
+                      className={`flex min-w-0 max-w-[calc(100%-2rem)] flex-col sm:max-w-[84%] ${
                         isMine ? "items-end" : "items-start"
                       }`}
                     >
                       {!isMine && conversation.type !== "DIRECT" && (
-                        <div className="mb-1 px-1 text-[11px] font-semibold text-[var(--ink-muted)]">
+                        <div className="mb-0.5 max-w-full px-1 text-xs font-semibold text-[var(--ink-muted)] [overflow-wrap:anywhere]">
                           {msg.sender.username ? (
                             <Link
                               href={`/users/${msg.sender.username}`}
@@ -1023,52 +1015,9 @@ export function MessagingThread({
                         </div>
                       )}
 
-                      <div className="flex items-center gap-1.5">
-                        {/* Desktop quick actions on left for own messages */}
-                        {isMine && !msg.isDeleted && !msg.optimisticStatus && (
-                          <div className="hidden items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 sm:flex">
-                            {composerEnabled && (
-                              <button
-                                type="button"
-                                aria-label="Reply"
-                                onClick={() => {
-                                  setEditingTarget(null);
-                                  setReplyTarget(msg);
-                                }}
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-                              >
-                                <ArrowBendUpLeft className="h-3.5 w-3.5" weight="regular" />
-                              </button>
-                            )}
-                            {canEdit && (
-                              <button
-                                type="button"
-                                aria-label="Edit message"
-                                onClick={() => {
-                                  setReplyTarget(null);
-                                  setEditingTarget(msg);
-                                  setDraft(msg.content ?? "");
-                                }}
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-                              >
-                                <PencilSimple className="h-3.5 w-3.5" weight="regular" />
-                              </button>
-                            )}
-                            {canDelete && (
-                              <button
-                                type="button"
-                                aria-label="Delete message"
-                                onClick={() => setDeleteTarget(msg)}
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                              >
-                                <Trash className="h-3.5 w-3.5" weight="regular" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-
+                      <div className="flex min-w-0 max-w-full items-center gap-1">
                         <div
-                          className={`rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                          className={`min-w-0 max-w-full rounded-2xl px-3 py-2 text-sm leading-relaxed ${
                             msg.isDeleted
                               ? "border border-[var(--border)] bg-[var(--surface)] italic text-[var(--ink-muted)]"
                               : isMine
@@ -1085,19 +1034,19 @@ export function MessagingThread({
                                   .getElementById(`msg-${msg.replyTo?.id}`)
                                   ?.scrollIntoView({ behavior: "smooth", block: "center" });
                               }}
-                              className={`mb-2 block w-full rounded-xl border-l-2 px-2.5 py-1.5 text-left text-xs ${
+                              className={`mb-2 block w-full rounded-xl px-2.5 py-1.5 text-left text-xs ${
                                 isMine
-                                  ? "border-white/70 bg-black/15 text-current"
-                                  : "border-[var(--accent)] bg-[var(--surface)] text-[var(--ink-secondary)]"
+                                  ? "bg-[var(--canvas)] text-[var(--ink-secondary)]"
+                                  : "bg-[var(--surface)] text-[var(--ink-secondary)]"
                               }`}
                             >
-                              <p className="font-bold">
+                              <p className="font-semibold [overflow-wrap:anywhere]">
                                 {msg.replyTo.sender.displayName ||
                                   (msg.replyTo.sender.username
                                     ? `@${msg.replyTo.sender.username}`
                                     : "Member")}
                               </p>
-                              <p className="truncate opacity-85">
+                              <p className="line-clamp-2 [overflow-wrap:anywhere]">
                                 {msg.replyTo.isDeleted
                                   ? "Original message deleted"
                                   : msg.replyTo.type === "IMAGE" && !msg.replyTo.content
@@ -1110,7 +1059,7 @@ export function MessagingThread({
                           {/* Attachments */}
                           {!msg.isDeleted && msg.attachments.length > 0 && (
                             <div
-                              className={`mb-1.5 grid gap-1.5 ${
+                              className={`mb-1.5 grid w-48 max-w-full gap-1.5 ${
                                 msg.attachments.length > 1 ? "grid-cols-2" : "grid-cols-1"
                               }`}
                             >
@@ -1119,16 +1068,15 @@ export function MessagingThread({
                                   key={att.id}
                                   type="button"
                                   onClick={() => setLightboxUrl(att.url)}
-                                  className="relative aspect-[4/3] w-48 max-w-full overflow-hidden rounded-xl bg-black/10 focus-visible:outline-2"
+                                  aria-label="Open photo preview"
+                                  style={{ aspectRatio: att.width && att.height ? `${att.width} / ${att.height}` : undefined }}
+                                  className="relative aspect-[4/3] max-h-64 w-full min-w-0 overflow-hidden rounded-lg bg-black/10"
                                 >
                                   <AuthorizedMediaImage
                                     apiPath={att.url}
                                     alt="Message attachment"
-                                    fallback={
-                                      <div className="flex h-full w-full items-center justify-center text-xs opacity-70">
-                                        Loading photo...
-                                      </div>
-                                    }
+                                    loading={<div aria-hidden="true" className="h-full animate-pulse bg-black/10" />}
+                                    fallback={<span className="grid h-full place-items-center p-2 text-xs">Photo unavailable</span>}
                                   />
                                 </button>
                               ))}
@@ -1138,11 +1086,11 @@ export function MessagingThread({
                           {/* Optimistic local previews */}
                           {msg.localAttachmentPreviews &&
                             msg.localAttachmentPreviews.length > 0 && (
-                              <div className="mb-1.5 grid grid-cols-2 gap-1.5">
+                              <div className="mb-1.5 grid w-48 max-w-full grid-cols-2 gap-1.5">
                                 {msg.localAttachmentPreviews.map((src, i) => (
                                   <div
                                     key={i}
-                                    className="relative aspect-[4/3] w-36 overflow-hidden rounded-xl bg-black/10"
+                                    className="relative aspect-[4/3] w-full min-w-0 overflow-hidden rounded-lg bg-black/10"
                                   >
                                     <Image
                                       unoptimized
@@ -1162,54 +1110,29 @@ export function MessagingThread({
                             <span>Message deleted</span>
                           ) : (
                             msg.content && (
-                              <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{msg.content}</p>
                             )
                           )}
                         </div>
 
-                        {/* Desktop quick actions on right for incoming messages */}
-                        {!isMine && !msg.isDeleted && !msg.optimisticStatus && (
-                          <div className="hidden items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 sm:flex">
-                            {composerEnabled && (
-                              <button
-                                type="button"
-                                aria-label="Reply"
-                                onClick={() => {
-                                  setEditingTarget(null);
-                                  setReplyTarget(msg);
-                                }}
-                                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-                              >
-                                <ArrowBendUpLeft className="h-3.5 w-3.5" weight="regular" />
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              aria-label="Report message"
-                              onClick={() =>
-                                setReportTarget({
-                                  targetType: "MESSAGE",
-                                  targetId: msg.id,
-                                  label: "message",
-                                })
-                              }
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--danger)]"
-                            >
-                              <Flag className="h-3.5 w-3.5" weight="regular" />
-                            </button>
-                          </div>
+                        {!msg.isDeleted && !msg.optimisticStatus && (!isMine || composerEnabled || conversation.canWrite) && (
+                          <button type="button" aria-label="Message actions" aria-haspopup="dialog"
+                            onClick={() => setActionMessageId(msg.id)}
+                            className={`flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] ${isMine ? "order-first" : ""}`}>
+                            <DotsThree className="size-5" weight="bold" aria-hidden="true" />
+                          </button>
                         )}
                       </div>
 
-                      {/* Metadata, Receipts & Mobile inline actions */}
+                      {/* Timestamps, receipts and retry actions */}
                       <div className="mt-1 flex flex-wrap items-center gap-2 px-1 text-[11px] text-[var(--ink-muted)]">
                         {msg.optimisticStatus === "failed" ? (
-                          <div className="flex items-center gap-2 text-[var(--danger)]">
+                          <div className="flex flex-wrap items-center gap-2 text-[var(--danger)]">
                             <span className="font-semibold">Failed to send</span>
                             <button
                               type="button"
                               onClick={() => void handleRetryFailed(msg)}
-                              className="font-bold underline"
+                              className="min-h-11 font-bold underline"
                             >
                               Retry
                             </button>
@@ -1245,60 +1168,6 @@ export function MessagingThread({
                                 )}
                               </span>
                             )}
-                            {/* Mobile-accessible action row */}
-                            {!msg.isDeleted && !msg.optimisticStatus && (
-                              <span className="flex items-center gap-2 sm:hidden">
-                                {composerEnabled && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingTarget(null);
-                                      setReplyTarget(msg);
-                                    }}
-                                    className="font-semibold hover:text-[var(--ink)]"
-                                  >
-                                    Reply
-                                  </button>
-                                )}
-                                {!isMine && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setReportTarget({
-                                        targetType: "MESSAGE",
-                                        targetId: msg.id,
-                                        label: "message",
-                                      })
-                                    }
-                                    className="font-semibold text-[var(--ink-muted)] hover:text-[var(--danger)]"
-                                  >
-                                    Report
-                                  </button>
-                                )}
-                                {canEdit && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setReplyTarget(null);
-                                      setEditingTarget(msg);
-                                      setDraft(msg.content ?? "");
-                                    }}
-                                    className="font-semibold hover:text-[var(--ink)]"
-                                  >
-                                    Edit
-                                  </button>
-                                )}
-                                {canDelete && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeleteTarget(msg)}
-                                    className="font-semibold text-[var(--danger)]"
-                                  >
-                                    Delete
-                                  </button>
-                                )}
-                              </span>
-                            )}
                           </>
                         )}
                       </div>
@@ -1315,7 +1184,7 @@ export function MessagingThread({
       {composerEnabled ? (
         <form
           onSubmit={handleSubmitComposer}
-          className="shrink-0 border-t border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom))] sm:px-5"
+          className="max-h-[45dvh] shrink-0 overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-[var(--surface)] px-4 pt-2 pb-[calc(0.5rem+var(--safe-area-bottom))] md:max-h-none"
         >
           {allowSinglePendingIntro && (
             <p className="mb-2 text-xs text-[var(--ink-muted)]">
@@ -1341,7 +1210,7 @@ export function MessagingThread({
                 type="button"
                 aria-label="Cancel reply"
                 onClick={() => setReplyTarget(null)}
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-tint)]"
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-tint)]"
               >
                 <X className="h-3.5 w-3.5" weight="bold" />
               </button>
@@ -1358,7 +1227,7 @@ export function MessagingThread({
                   setEditingTarget(null);
                   setDraft("");
                 }}
-                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[var(--accent)] hover:bg-black/5"
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-[var(--accent)] hover:bg-black/5"
               >
                 <X className="h-3.5 w-3.5" weight="bold" />
               </button>
@@ -1370,7 +1239,7 @@ export function MessagingThread({
               {stagedUploads.map((item) => (
                 <div
                   key={item.localId}
-                  className="relative h-16 w-16 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]"
+                  className="relative size-16 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)]"
                 >
                   <Image
                     unoptimized
@@ -1393,7 +1262,7 @@ export function MessagingThread({
                     type="button"
                     aria-label="Remove photo"
                     onClick={() => removeStagedUpload(item.localId)}
-                    className="absolute right-1 top-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white"
+                    className="absolute right-0 top-0 flex size-11 items-start justify-end rounded-lg p-1 text-white [&>svg]:rounded-full [&>svg]:bg-black/70"
                   >
                     <X className="h-3 w-3" weight="bold" />
                   </button>
@@ -1424,7 +1293,7 @@ export function MessagingThread({
                   aria-label="Attach photo"
                   disabled={stagedUploads.length >= 4}
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--canvas)] text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)] disabled:opacity-45"
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-[var(--canvas)] text-[var(--ink-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--ink)] disabled:opacity-45"
                 >
                   <ImageSquare className="h-5 w-5" weight="regular" aria-hidden="true" />
                 </button>
@@ -1432,12 +1301,13 @@ export function MessagingThread({
             )}
 
             <textarea
+              ref={composerRef}
               rows={1}
               maxLength={allowSinglePendingIntro ? 500 : 2000}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   void handleSubmitComposer();
                 }
@@ -1450,7 +1320,7 @@ export function MessagingThread({
                     : "Write a message..."
               }
               aria-label="Message text"
-              className="max-h-32 min-h-[44px] flex-1 resize-none rounded-2xl border border-[var(--border)] bg-[var(--canvas)] px-4 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
+              className="min-h-11 min-w-0 flex-1 resize-none rounded-xl border border-[var(--border-control)] bg-[var(--canvas)] px-3 py-2 text-base md:text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-offset-0"
             />
 
             <Button
@@ -1476,21 +1346,71 @@ export function MessagingThread({
         </div>
       )}
 
+      {actionMessage && (
+        <Modal onDismiss={() => setActionMessageId(null)} aria-labelledby="message-actions-title"
+          className="flex items-end justify-center bg-black/45 sm:items-center sm:p-4">
+          <div className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-t-2xl bg-[var(--surface)] px-4 pt-2 pb-[calc(1rem+var(--safe-area-bottom))] sm:rounded-2xl">
+            <div className="flex items-center justify-between">
+              <h2 id="message-actions-title" className="font-bold">Message actions</h2>
+              <button type="button" aria-label="Close message actions" onClick={() => setActionMessageId(null)}
+                className="grid size-11 place-items-center rounded-lg hover:bg-[var(--surface-subtle)]">
+                <X className="size-5" aria-hidden="true" />
+              </button>
+            </div>
+            {composerEnabled && (
+              <button type="button" className={actionClass} onClick={() => {
+                setActionMessageId(null);
+                setEditingTarget(null);
+                setReplyTarget(actionMessage);
+                requestAnimationFrame(() => composerRef.current?.focus());
+              }}>
+                <ArrowBendUpLeft className="size-4" aria-hidden="true" /> Reply
+              </button>
+            )}
+            {canEditAction && (
+              <button type="button" className={actionClass} onClick={() => {
+                setActionMessageId(null);
+                setReplyTarget(null);
+                setEditingTarget(actionMessage);
+                setDraft(actionMessage.content ?? "");
+                requestAnimationFrame(() => composerRef.current?.focus());
+              }}>
+                <PencilSimple className="size-4" aria-hidden="true" /> Edit message
+              </button>
+            )}
+            {isOwnAction && conversation.canWrite && (
+              <button type="button" className={`${actionClass} text-[var(--danger)]`} onClick={() => {
+                setActionMessageId(null);
+                setDeleteTarget(actionMessage);
+              }}>
+                <Trash className="size-4" aria-hidden="true" /> Delete message
+              </button>
+            )}
+            {!isOwnAction && (
+              <button type="button" className={actionClass} onClick={() => {
+                setActionMessageId(null);
+                setReportTarget({ targetType: "MESSAGE", targetId: actionMessage.id, label: "message" });
+              }}>
+                <Flag className="size-4" aria-hidden="true" /> Report message
+              </button>
+            )}
+          </div>
+        </Modal>
+      )}
+
       {/* Image Lightbox */}
       <AnimatePresence>
         {lightboxUrl && (
-          <div
-            role="dialog"
-            aria-modal="true"
+          <Modal
+            onDismiss={() => setLightboxUrl(null)}
             aria-label="Photo preview"
-            style={{ zIndex: Z_INDEX.mobileDrawer }}
-            className="fixed inset-0 flex items-center justify-center bg-black/85 p-4"
+            className="flex items-center justify-center bg-black/85 p-4"
           >
             <button
               type="button"
               aria-label="Close preview"
               onClick={() => setLightboxUrl(null)}
-              className="fixed right-4 top-4 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+              className="fixed right-4 top-[calc(var(--safe-area-top)+1rem)] z-10 inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
             >
               <X className="h-5 w-5" weight="bold" />
             </button>
@@ -1504,31 +1424,31 @@ export function MessagingThread({
                 apiPath={lightboxUrl}
                 alt="Attachment preview"
                 className="object-contain"
-                fallback={
+                loading={
                   <div className="flex h-full w-full items-center justify-center text-sm text-white/80">
                     Loading image...
                   </div>
                 }
+                fallback={<div className="grid h-full place-items-center text-sm text-white">Photo unavailable</div>}
               />
             </motion.div>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
 
       {/* Delete Confirmation */}
       {deleteTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{ zIndex: Z_INDEX.mobileDrawer }}
-          className="fixed inset-0 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+        <Modal
+          onDismiss={() => !deleteBusy && setDeleteTarget(null)}
+          aria-label="Delete message"
+          className="flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
         >
-          <div className="w-full max-w-sm rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:rounded-2xl">
+          <div className="max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-sm rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:rounded-2xl">
             <h2 className="text-lg font-bold text-[var(--ink)]">Delete this message?</h2>
             <p className="mt-2 text-sm text-[var(--ink-secondary)]">
               This removes the message text and any attached photos for everyone in the chat.
             </p>
-            <div className="mt-5 flex justify-end gap-2 pb-[env(safe-area-inset-bottom)] sm:pb-0">
+            <div className="mt-5 flex flex-wrap justify-end gap-2 pb-[env(safe-area-inset-bottom)] sm:pb-0">
               <Button
                 type="button"
                 variant="secondary"
@@ -1549,18 +1469,17 @@ export function MessagingThread({
               </Button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Block User Confirmation */}
       {blockConfirmOpen && conversation.otherUser && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{ zIndex: Z_INDEX.mobileDrawer }}
-          className="fixed inset-0 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+        <Modal
+          onDismiss={() => !blockBusy && setBlockConfirmOpen(false)}
+          aria-label="Block member"
+          className="flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
         >
-          <div className="w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:rounded-2xl">
+          <div className="max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:rounded-2xl">
             <h2 className="text-lg font-bold text-[var(--ink)]">
               Block @{conversation.otherUser.username ?? "member"}?
             </h2>
@@ -1568,7 +1487,7 @@ export function MessagingThread({
               Blocking hides this direct conversation and prevents new direct message requests. You
               can unblock them anytime from your profile settings.
             </p>
-            <div className="mt-5 flex justify-end gap-2 pb-[env(safe-area-inset-bottom)] sm:pb-0">
+            <div className="mt-5 flex flex-wrap justify-end gap-2 pb-[env(safe-area-inset-bottom)] sm:pb-0">
               <Button
                 type="button"
                 variant="secondary"
@@ -1589,7 +1508,7 @@ export function MessagingThread({
               </Button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {reportTarget && (

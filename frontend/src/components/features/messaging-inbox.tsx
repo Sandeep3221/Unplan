@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -24,7 +25,6 @@ import {
   subscribeRealtimeSignal,
   type SyncStatus,
 } from "@/lib/realtime/client";
-import { Z_INDEX } from "@/lib/z-index";
 import {
   createDirectConversation,
   getInboxRealtime,
@@ -84,7 +84,7 @@ function SyncPill({ status }: { status: SyncStatus }) {
         : "bg-[var(--ink-muted)]";
 
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-secondary)]">
+    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-secondary)]">
       <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} aria-hidden="true" />
       <span>{label}</span>
     </span>
@@ -231,11 +231,11 @@ export function MessagingInbox({
   }
 
   return (
-    <div className="flex h-full flex-col bg-[var(--canvas)] md:bg-[var(--surface)]">
+    <div className="flex h-full min-h-0 min-w-0 flex-col bg-[var(--canvas)] md:bg-[var(--surface)]">
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3.5 sm:px-5">
-        <div className="flex items-center gap-2.5">
-          <h1 className="text-xl font-extrabold tracking-[-0.03em] text-[var(--ink)]">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <h1 className="text-xl font-bold tracking-tight text-[var(--ink)]">
             Messages
           </h1>
           <SyncPill status={syncStatus} />
@@ -247,7 +247,7 @@ export function MessagingInbox({
             setComposeOpen(true);
           }}
           aria-label="New message"
-          className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[var(--surface-subtle)] px-3.5 text-xs font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-tint)] active:scale-[0.98]"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--surface-subtle)] px-3 text-sm font-semibold text-[var(--ink)] transition-colors hover:bg-[var(--surface-tint)] active:scale-[0.98]"
         >
           <NotePencil className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />
           <span>New</span>
@@ -255,7 +255,7 @@ export function MessagingInbox({
       </div>
 
       {/* Search + Filter Strip */}
-      <div className="grid gap-2.5 border-b border-[var(--border)] px-4 py-3 sm:px-5">
+      <div className="grid min-w-0 shrink-0 gap-1 border-b border-[var(--border)] px-4 pb-1">
         <div className="relative">
           <MagnifyingGlass
             className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
@@ -266,16 +266,16 @@ export function MessagingInbox({
             type="search"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search people, plans, or clubs..."
+            placeholder="Find a chat"
             aria-label="Search conversations"
-            className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] pl-10 pr-8 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none md:bg-[var(--canvas)]"
+            className="min-h-11 w-full min-w-0 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] pl-10 pr-11 text-base md:text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none md:bg-[var(--canvas)]"
           />
           {searchInput && (
             <button
               type="button"
               aria-label="Clear search"
               onClick={() => setSearchInput("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-[var(--ink-muted)] hover:text-[var(--ink)]"
+              className="absolute right-0 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)]"
             >
               <X className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
             </button>
@@ -285,7 +285,7 @@ export function MessagingInbox({
         <div
           role="tablist"
           aria-label="Filter conversations"
-          className="no-scrollbar -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+          className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-1 overflow-x-auto px-4 py-1"
         >
           {filterTabs.map((tab) => {
             const active = filter === tab.id;
@@ -304,7 +304,7 @@ export function MessagingInbox({
                     setPage(1);
                   }
                 }}
-                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 rounded-lg px-2.5 text-xs focus-visible:outline-offset-[-2px] font-semibold transition-colors ${
                   active
                     ? "bg-[var(--ink)] text-[var(--canvas)]"
                     : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
@@ -313,7 +313,7 @@ export function MessagingInbox({
                 <span>{tab.label}</span>
                 {showBadge && (
                   <span
-                    className={`inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-bold ${
+                    className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold ${
                       active
                         ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                         : "bg-[var(--accent-soft)] text-[var(--accent)]"
@@ -329,15 +329,15 @@ export function MessagingInbox({
       </div>
 
       {/* Conversation List */}
-      <div className="flex-1 overflow-y-auto pb-24 md:pb-4">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {loadState === "loading" && (
           <div className="divide-y divide-[var(--border)] px-4 sm:px-5" role="status" aria-label="Loading conversations">
             {[1, 2, 3, 4].map((row) => (
               <div key={row} className="flex items-center gap-3 py-3.5">
                 <div className="h-11 w-11 shrink-0 animate-pulse rounded-full bg-[var(--surface-subtle)]" />
-                <div className="grid flex-1 gap-2">
+                <div className="grid min-w-0 flex-1 gap-2">
                   <div className="h-4 w-36 animate-pulse rounded bg-[var(--surface-tint)]" />
-                  <div className="h-3.5 w-52 animate-pulse rounded bg-[var(--surface-subtle)]" />
+                  <div className="h-3.5 w-52 max-w-full animate-pulse rounded bg-[var(--surface-subtle)]" />
                 </div>
               </div>
             ))}
@@ -372,8 +372,8 @@ export function MessagingInbox({
         )}
 
         {loadState === "success" && items.length === 0 && (
-          <div className="flex flex-col items-center px-6 py-14 text-center">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--surface-subtle)] text-[var(--ink-muted)]">
+          <div className="flex flex-col items-start px-4 py-6 text-left">
+            <div className="flex items-center text-[var(--ink-muted)]">
               {filter === "archived" ? (
                 <Archive className="h-6 w-6" weight="regular" aria-hidden="true" />
               ) : (
@@ -434,7 +434,7 @@ export function MessagingInbox({
                   key={item.id}
                   href={`/messages/${item.id}`}
                   aria-current={active ? "page" : undefined}
-                  className={`flex min-h-[72px] items-center gap-3.5 px-4 py-3 transition-colors sm:px-5 ${
+                  className={`flex min-h-[68px] items-center gap-3 px-4 py-2.5 transition-colors sm:px-5 ${
                     active
                       ? "bg-[var(--surface-tint)]"
                       : "hover:bg-[var(--surface-subtle)]"
@@ -450,7 +450,7 @@ export function MessagingInbox({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <p
-                        className={`truncate text-sm ${
+                        className={`min-w-0 truncate text-sm ${
                           hasUnread || isRequest
                             ? "font-bold text-[var(--ink)]"
                             : "font-semibold text-[var(--ink)]"
@@ -528,12 +528,10 @@ export function MessagingInbox({
       {/* New Direct Message Sheet */}
       <AnimatePresence>
         {composeOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
+          <Modal
+            onDismiss={() => !composeBusy && setComposeOpen(false)}
             aria-labelledby="compose-dm-title"
-            style={{ zIndex: Z_INDEX.mobileDrawer }}
-            className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4"
+            className="flex items-end justify-center sm:items-center sm:p-4"
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -548,7 +546,7 @@ export function MessagingInbox({
               initial={reduce ? { opacity: 1 } : { y: 32, opacity: 0.9 }}
               animate={{ y: 0, opacity: 1 }}
               exit={reduce ? { opacity: 0 } : { y: 32, opacity: 0 }}
-              className="relative w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
+              className="relative max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-md rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
             >
               <div className="mb-4 flex items-center justify-between">
                 <div>
@@ -632,7 +630,7 @@ export function MessagingInbox({
                 </Button>
               </div>
             </motion.form>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
     </div>

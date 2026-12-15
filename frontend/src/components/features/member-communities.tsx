@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
@@ -20,7 +21,6 @@ import {
 import { CommunityCard } from "@/components/features/community-card";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { InterestIcon } from "@/lib/interests";
-import { Z_INDEX } from "@/lib/z-index";
 import { listCommunities, listMyCommunities } from "@/services/communities";
 import { getCategories, getPublicLocations, resolveApiMediaUrl } from "@/services/experiences";
 import type {
@@ -97,11 +97,14 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
   }, []);
 
   useEffect(() => {
+    const query = searchInput.trim();
+    if (query === searchQuery) return;
     const timer = setTimeout(() => {
-      setSearchQuery(searchInput.trim());
+      setDiscoverState("loading");
+      setSearchQuery(query);
     }, 260);
     return () => clearTimeout(timer);
-  }, [searchInput]);
+  }, [searchInput, searchQuery]);
 
   useEffect(() => {
     if (tab !== "discover") return;
@@ -195,7 +198,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
   }
 
   function applyFilterSheet() {
-    setDiscoverState("loading");
+    if (locationId !== draftLocationId || visibility !== draftVisibility || sort !== draftSort) setDiscoverState("loading");
     setLocationId(draftLocationId);
     setVisibility(draftVisibility);
     setSort(draftSort);
@@ -223,14 +226,11 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
   return (
     <div className="grid gap-5 md:gap-6">
       {/* Compact Header */}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--ink)] sm:text-3xl">
             Communities
           </h1>
-          <p className="mt-0.5 text-sm text-[var(--ink-secondary)]">
-            Local clubs and ongoing circles near you
-          </p>
         </div>
 
         <Link
@@ -300,8 +300,8 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
         <div className="grid gap-5">
           {/* Search + Filters */}
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div className="flex items-center gap-2 md:max-w-sm md:flex-1">
-              <div className="relative flex-1">
+            <div className="flex min-w-0 items-center gap-2 md:flex-1">
+              <div className="relative min-w-0 flex-1">
                 <MagnifyingGlass
                   className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]"
                   weight="regular"
@@ -312,22 +312,21 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                   aria-label="Search communities"
                   value={searchInput}
                   onChange={(e) => {
-                    setDiscoverState("loading");
                     setSearchInput(e.target.value);
                   }}
-                  placeholder="Search clubs, riders, jams..."
-                  className="h-11 w-full rounded-full border border-[var(--border)] bg-[var(--surface)] pl-10 pr-9 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-colors focus:border-[var(--accent)] focus:outline-none md:h-10"
+                  placeholder="Find a club"
+                  className="h-11 w-full min-w-0 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] pl-10 pr-11 text-base md:text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] transition-colors focus:border-[var(--accent)] focus:outline-none md:h-10"
                 />
                 {searchInput && (
                   <button
                     type="button"
                     aria-label="Clear search"
                     onClick={() => {
-                      setDiscoverState("loading");
+                      if (searchQuery) setDiscoverState("loading");
                       setSearchInput("");
                       setSearchQuery("");
                     }}
-                    className="absolute right-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-[var(--ink-muted)] hover:text-[var(--ink)]"
+                    className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-[var(--ink-muted)] hover:text-[var(--ink)]"
                   >
                     <X className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
                   </button>
@@ -338,7 +337,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                 type="button"
                 onClick={openFilterSheet}
                 aria-label="Filters"
-                className="relative inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--ink)] md:hidden"
+                className="relative inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3.5 text-sm font-semibold text-[var(--ink)] md:hidden"
               >
                 <SlidersHorizontal className="h-4 w-4" weight="regular" aria-hidden="true" />
                 <span>Filters</span>
@@ -358,7 +357,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                   setDiscoverState("loading");
                   setLocationId(e.target.value);
                 }}
-                className="h-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)]"
+                className="h-10 max-w-40 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)]"
               >
                 <option value="">All towns</option>
                 {locations.map((loc) => (
@@ -375,7 +374,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                   setDiscoverState("loading");
                   setVisibility(e.target.value as CommunityVisibility | "");
                 }}
-                className="h-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)]"
+                className="h-10 max-w-40 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)]"
               >
                 <option value="">All clubs</option>
                 <option value="PUBLIC">Public</option>
@@ -389,7 +388,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                   setDiscoverState("loading");
                   setSort(e.target.value as SortValue);
                 }}
-                className="h-10 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)]"
+                className="h-10 max-w-40 rounded-xl border border-[var(--border-control)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)]"
               >
                 <option value="members">Most members</option>
                 <option value="newest">Newest</option>
@@ -399,17 +398,17 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
 
           {/* Horizontally Scrollable Category Strip */}
           {categories.length > 0 && (
-            <div className="no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 py-0.5 sm:mx-0 sm:px-0">
+            <div className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-1 overflow-x-auto px-4 py-1 md:mx-0 md:px-0">
               <button
                 type="button"
                 onClick={() => {
-                  setDiscoverState("loading");
+                  if (categorySlug) setDiscoverState("loading");
                   setCategorySlug("");
                 }}
-                className={`inline-flex h-9 shrink-0 snap-start items-center rounded-full px-3.5 text-[13px] font-semibold transition-colors ${
+                className={`inline-flex min-h-11 shrink-0 snap-start items-center focus-visible:outline-offset-[-2px] rounded-lg px-2.5 text-sm font-semibold transition-colors ${
                   categorySlug === ""
-                    ? "bg-[var(--ink)] text-[var(--canvas)]"
-                    : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                    ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
                 }`}
               >
                 All
@@ -424,10 +423,10 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                       setDiscoverState("loading");
                       setCategorySlug(active ? "" : cat.slug);
                     }}
-                    className={`inline-flex h-9 shrink-0 snap-start items-center gap-1.5 rounded-full px-3.5 text-[13px] font-semibold transition-colors ${
+                    className={`inline-flex min-h-11 shrink-0 snap-start items-center focus-visible:outline-offset-[-2px] gap-1.5 rounded-lg px-2.5 text-sm font-semibold transition-colors ${
                       active
-                        ? "bg-[var(--ink)] text-[var(--canvas)]"
-                        : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                        ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                        : "text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
                     }`}
                   >
                     <InterestIcon
@@ -486,8 +485,8 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
           )}
 
           {discoverState === "success" && discoverItems.length === 0 && (
-            <div className="flex flex-col items-start gap-3 border-t border-[var(--border)] py-10 sm:items-center sm:py-14 sm:text-center">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--surface-subtle)] text-[var(--ink-muted)]">
+            <div className="flex flex-col items-start gap-3 border-t border-[var(--border)] py-6 sm:py-9">
+              <div className="flex items-center text-[var(--ink-muted)]">
                 <UsersThree className="h-5 w-5" weight="regular" aria-hidden="true" />
               </div>
               <div>
@@ -561,7 +560,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
       {/* TAB 2: MY COMMUNITIES */}
       {tab === "mine" && (
         <div className="grid gap-5">
-          <div className="no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 py-0.5 sm:mx-0 sm:px-0">
+          <div className="no-scrollbar -mx-4 flex snap-x scroll-px-4 gap-1 overflow-x-auto px-4 py-1 md:mx-0 md:px-0">
             {mineFilters.map((f) => {
               const active = mineFilter === f.id;
               return (
@@ -574,10 +573,10 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                       setMineFilter(f.id);
                     }
                   }}
-                  className={`inline-flex h-9 shrink-0 snap-start items-center rounded-full px-3.5 text-[13px] font-semibold transition-colors ${
+                  className={`inline-flex min-h-11 shrink-0 snap-start items-center focus-visible:outline-offset-[-2px] rounded-lg px-2.5 text-sm font-semibold transition-colors ${
                     active
-                      ? "bg-[var(--ink)] text-[var(--canvas)]"
-                      : "bg-[var(--surface-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                      ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)]"
                   }`}
                 >
                   {f.label}
@@ -629,7 +628,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
           )}
 
           {mineState === "success" && mineItems.length === 0 && (
-            <div className="border-t border-[var(--border)] py-10 sm:py-14 sm:text-center">
+            <div className="border-t border-[var(--border)] py-6 sm:py-9">
               <h2 className="text-lg font-bold text-[var(--ink)]">
                 {mineFilter === "pending"
                   ? "No pending membership requests"
@@ -729,9 +728,9 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
 
                         <Link
                           href={`/communities/${club.slug}`}
-                          className="inline-flex items-center gap-1.5 truncate text-base font-bold text-[var(--ink)] hover:text-[var(--accent)]"
+                          className="inline-flex min-w-0 items-center gap-1.5 text-base font-bold text-[var(--ink)] hover:text-[var(--accent)]"
                         >
-                          <span className="truncate">{club.name}</span>
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{club.name}</span>
                           {club.visibility === "PRIVATE" && (
                             <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" weight="regular" aria-hidden="true" />
                           )}
@@ -780,12 +779,10 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
       {/* Mobile Filter Sheet */}
       <AnimatePresence>
         {sheetOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
+          <Modal
+            onDismiss={() => setSheetOpen(false)}
             aria-labelledby="comm-filter-title"
-            style={{ zIndex: Z_INDEX.mobileDrawer }}
-            className="fixed inset-0 flex items-end justify-center md:hidden"
+            className="flex items-end justify-center md:items-center md:p-4"
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -800,7 +797,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
               animate={{ y: 0, opacity: 1 }}
               exit={reduce ? { opacity: 0 } : { y: 40, opacity: 0 }}
               transition={{ duration: reduce ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="relative w-full rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+              className="relative max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-2xl md:rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
             >
               <div className="mb-4 flex items-center justify-between">
                 <h2 id="comm-filter-title" className="text-lg font-bold text-[var(--ink)]">
@@ -810,7 +807,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                   type="button"
                   onClick={() => setSheetOpen(false)}
                   aria-label="Close filters"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-subtle)]"
+                  className="inline-flex size-11 items-center justify-center rounded-lg hover:bg-[var(--surface-subtle)]"
                 >
                   <X className="h-4 w-4" weight="bold" aria-hidden="true" />
                 </button>
@@ -825,7 +822,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                     id="comm-sheet-town"
                     value={draftLocationId}
                     onChange={(e) => setDraftLocationId(e.target.value)}
-                    className="h-11 rounded-xl border border-[var(--border)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+                    className="min-h-11 w-full min-w-0 rounded-xl border border-[var(--border-control)] bg-[var(--canvas)] px-3 text-base text-[var(--ink)]"
                   >
                     <option value="">All towns</option>
                     {locations.map((loc) => (
@@ -844,7 +841,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                     id="comm-sheet-visibility"
                     value={draftVisibility}
                     onChange={(e) => setDraftVisibility(e.target.value as CommunityVisibility | "")}
-                    className="h-11 rounded-xl border border-[var(--border)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+                    className="min-h-11 w-full min-w-0 rounded-xl border border-[var(--border-control)] bg-[var(--canvas)] px-3 text-base text-[var(--ink)]"
                   >
                     <option value="">All clubs</option>
                     <option value="PUBLIC">Public (instant join)</option>
@@ -860,7 +857,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                     id="comm-sheet-sort"
                     value={draftSort}
                     onChange={(e) => setDraftSort(e.target.value as SortValue)}
-                    className="h-11 rounded-xl border border-[var(--border)] bg-[var(--canvas)] px-3 text-sm text-[var(--ink)]"
+                    className="min-h-11 w-full min-w-0 rounded-xl border border-[var(--border-control)] bg-[var(--canvas)] px-3 text-base text-[var(--ink)]"
                   >
                     <option value="members">Most members</option>
                     <option value="newest">Newest</option>
@@ -893,7 +890,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                 </div>
               </div>
             </motion.div>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
     </div>

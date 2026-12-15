@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -326,7 +327,7 @@ export function CommunityFeed({
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 gap-4">
       {community.status === "ARCHIVED" && (
         <div className="rounded-2xl bg-[var(--surface-subtle)] px-4 py-3 text-xs font-medium text-[var(--ink-secondary)]">
           This community is archived. Historical posts remain visible in read-only mode.
@@ -346,7 +347,7 @@ export function CommunityFeed({
             value={composerText}
             onChange={(e) => setComposerText(e.target.value)}
             placeholder="Share a trail condition, meetup idea, or update with members..."
-            className="w-full resize-none rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
+            className="w-full resize-none rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-base md:text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
           />
 
           {composerPhotoPreview && (
@@ -664,7 +665,7 @@ export function CommunityFeed({
                     </div>
                   </div>
                 ) : (
-                  <p className="max-w-[65ch] whitespace-pre-line text-sm leading-relaxed text-[var(--ink-secondary)]">
+                  <p className="max-w-[65ch] whitespace-pre-line text-sm [overflow-wrap:anywhere] leading-relaxed text-[var(--ink-secondary)]">
                     {post.content}
                   </p>
                 )}
@@ -749,12 +750,10 @@ export function CommunityFeed({
       {/* Comment Interaction Bottom Sheet */}
       <AnimatePresence>
         {commentTarget && (
-          <div
-            role="dialog"
-            aria-modal="true"
+          <Modal
+            onDismiss={() => setCommentTarget(null)}
             aria-labelledby="comments-sheet-title"
-            style={{ zIndex: Z_INDEX.mobileDrawer }}
-            className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4"
+            className="flex items-end justify-center sm:items-center sm:p-4"
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -832,7 +831,7 @@ export function CommunityFeed({
                                 · {formatExperienceDate(comment.createdAt)}
                               </span>
                             </p>
-                            <p className="mt-1 whitespace-pre-line text-sm text-[var(--ink-secondary)]">
+                            <p className="mt-1 whitespace-pre-line text-sm [overflow-wrap:anywhere] text-[var(--ink-secondary)]">
                               {comment.content}
                             </p>
                           </div>
@@ -874,7 +873,7 @@ export function CommunityFeed({
               {community.canPost && (
                 <form
                   onSubmit={handleCreateComment}
-                  className="flex items-center gap-2 border-t border-[var(--border)] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+                  className="flex min-w-0 items-center gap-2 border-t border-[var(--border)] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
                 >
                   <input
                     type="text"
@@ -896,7 +895,7 @@ export function CommunityFeed({
                 </form>
               )}
             </motion.div>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
 

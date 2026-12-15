@@ -32,12 +32,12 @@ export function CommunityCard({
   }
 
   return (
-    <article className={`group flex flex-col gap-3 rounded-2xl ${className}`}>
+    <article className={`group flex min-w-0 flex-col gap-2 rounded-xl ${className}`}>
       <Link
         href={href}
         className="block rounded-2xl transition-transform duration-200 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[var(--surface-subtle)] ring-1 ring-inset ring-black/5 dark:ring-white/10">
+        <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-[var(--surface-subtle)]">
           {coverUrl && community.visibility === "PRIVATE" ? (
             <AuthorizedMediaImage apiPath={community.coverUrl} alt={community.name} />
           ) : coverUrl ? (
@@ -60,10 +60,10 @@ export function CommunityCard({
         </div>
       </Link>
 
-      <div className="grid gap-1.5 px-0.5">
-        <div className="flex items-center justify-between gap-2 text-xs font-medium text-[var(--ink-secondary)]">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="inline-flex shrink-0 items-center gap-1 text-[var(--ink-secondary)]">
+      <div className="grid min-w-0 gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-medium text-[var(--ink-secondary)]">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="inline-flex min-w-0 items-center gap-1 text-[var(--ink-secondary)] [overflow-wrap:anywhere]">
               <InterestIcon
                 name={community.category.name}
                 className="h-3.5 w-3.5 text-[var(--accent)]"
@@ -107,7 +107,7 @@ export function CommunityCard({
               <UsersThree className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
             )}
           </span>
-          <h3 className="line-clamp-1 text-[17px] font-bold tracking-[-0.02em] leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]">
+          <h3 className="min-w-0 text-[17px] [overflow-wrap:anywhere] font-bold tracking-[-0.02em] leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--accent)]">
             {community.name}
           </h3>
         </Link>
@@ -116,10 +116,10 @@ export function CommunityCard({
           {community.description}
         </p>
 
-        <div className="mt-0.5 flex items-center gap-2 text-xs text-[var(--ink-muted)]">
-          <span className="inline-flex items-center gap-1 truncate">
+        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-muted)]">
+          <span className="inline-flex min-w-0 items-center gap-1">
             <MapPin className="h-3.5 w-3.5 shrink-0" weight="regular" aria-hidden="true" />
-            <span className="truncate">{community.location.name}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{community.location.name}</span>
           </span>
           <span aria-hidden="true">·</span>
           <span className="inline-flex shrink-0 items-center gap-1">

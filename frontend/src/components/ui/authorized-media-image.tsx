@@ -10,6 +10,7 @@ export function AuthorizedMediaImage({
   className = "object-cover",
   sizes,
   priority = false,
+  loading,
   fallback = null,
 }: {
   apiPath: string | null | undefined;
@@ -17,9 +18,10 @@ export function AuthorizedMediaImage({
   className?: string;
   sizes?: string;
   priority?: boolean;
+  loading?: ReactNode;
   fallback?: ReactNode;
 }) {
-  const [media, setMedia] = useState<{ path: string; url: string } | null>(null);
+  const [media, setMedia] = useState<{ path: string; url: string | null } | null>(null);
 
   useEffect(() => {
     if (!apiPath) return;
@@ -35,7 +37,7 @@ export function AuthorizedMediaImage({
         setMedia({ path: apiPath, url });
       })
       .catch(() => {
-        // Fallback rendered cleanly
+        if (active) setMedia({ path: apiPath, url: null });
       });
 
     return () => {
@@ -44,7 +46,7 @@ export function AuthorizedMediaImage({
     };
   }, [apiPath]);
 
-  if (media && media.path === apiPath) {
+  if (media?.url && media.path === apiPath) {
     return (
       <Image
         unoptimized
@@ -58,5 +60,5 @@ export function AuthorizedMediaImage({
     );
   }
 
-  return <>{fallback}</>;
+  return <>{apiPath && media?.path !== apiPath ? loading ?? fallback : fallback}</>;
 }
