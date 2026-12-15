@@ -13,7 +13,7 @@ export function Reveal({
   children,
   className,
   delay = 0,
-  y = 14,
+  y = 8,
 }: {
   children: ReactNode;
   className?: string;
@@ -23,10 +23,10 @@ export function Reveal({
   const reduce = useReducedMotion();
   return (
     <motion.div
-      initial={reduce ? false : { opacity: 0, y }}
+      initial={{ y }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: "some" }}
-      transition={{ duration: 0.5, delay, ease: EASE_OUT_EXPO }}
+      transition={{ duration: reduce ? 0 : 0.5, delay: reduce ? 0 : delay, ease: EASE_OUT_EXPO }}
       className={className}
     >
       {children}
@@ -38,7 +38,7 @@ export function HeroEntrance({
   children,
   className,
   delay = 0,
-  y = 16,
+  y = 4,
 }: {
   children: ReactNode;
   className?: string;
@@ -48,9 +48,9 @@ export function HeroEntrance({
   const reduce = useReducedMotion();
   return (
     <motion.div
-      initial={reduce ? false : { opacity: 0, y }}
+      initial={{ y }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.6, delay, ease: EASE_OUT_EXPO }}
+      transition={{ duration: reduce ? 0 : 0.6, delay: reduce ? 0 : delay, ease: EASE_OUT_EXPO }}
       className={className}
     >
       {children}

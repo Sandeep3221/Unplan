@@ -20,13 +20,13 @@ const variantStyles: Record<ButtonVariant, string> = {
   ghost:
     "bg-transparent text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]",
   danger:
-    "bg-[var(--danger)] text-white hover:opacity-90 shadow-sm",
+    "bg-[var(--danger)] text-[var(--danger-ink)] hover:opacity-90",
 };
 
 const sizeStyles: Record<ButtonSize, string> = {
-  sm: "h-9 px-4 text-sm",
-  md: "h-11 px-5 text-[15px]",
-  lg: "h-12 px-6 text-[15px]",
+  sm: "min-h-11 px-3.5 py-2 text-sm md:min-h-9",
+  md: "min-h-11 px-4 py-2 text-sm",
+  lg: "min-h-12 px-5 py-2 text-[15px]",
 };
 
 export function buttonClasses({
@@ -39,7 +39,7 @@ export function buttonClasses({
   className?: string;
 } = {}) {
   return [
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-semibold tracking-[-0.01em]",
+    "inline-flex max-w-full items-center justify-center gap-2 rounded-xl text-center leading-snug font-semibold [&>svg]:shrink-0",
     "transition-[background-color,border-color,color,transform,opacity] duration-200 ease-out",
     "active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55",
     variantStyles[variant],

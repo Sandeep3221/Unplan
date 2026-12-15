@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -584,11 +585,11 @@ export function ExperienceParticipationPanel({
       {/* Mobile Sticky Bottom Action Bar */}
       <div
         style={{ zIndex: Z_INDEX.stickyHeader }}
-        className="fixed inset-x-0 bottom-0 flex items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--nav-backdrop)] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"
+        className="fixed inset-x-0 bottom-0 flex items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--canvas)] px-4 pt-2 pb-[calc(0.5rem+var(--safe-area-bottom))] lg:hidden"
       >
         <div className="min-w-0">
-          <p className="truncate text-xs font-semibold text-[var(--ink)]">{spotsSummary}</p>
-          <p className="truncate text-[11px] text-[var(--ink-muted)]">
+          <p className="text-xs font-semibold text-[var(--ink)] [overflow-wrap:anywhere]">{spotsSummary}</p>
+          <p className="text-[11px] text-[var(--ink-muted)]">
             {isCancelled
               ? "Cancelled by host"
               : status === "CONFIRMED"
@@ -608,7 +609,7 @@ export function ExperienceParticipationPanel({
             aria-pressed={isSaved}
             aria-label={isSaved ? "Remove saved experience" : "Save experience"}
             onClick={handleToggleSave}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] transition-colors hover:border-[var(--border-strong)]"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--ink)] transition-colors hover:bg-[var(--surface-subtle)]"
           >
             <BookmarkSimple
               className={`h-4 w-4 ${isSaved ? "text-[var(--accent)]" : ""}`}
@@ -623,12 +624,10 @@ export function ExperienceParticipationPanel({
       {/* Confirmation / Request Bottom Sheet */}
       <AnimatePresence>
         {sheetMode && (
-          <div
-            role="dialog"
-            aria-modal="true"
+          <Modal
+            onDismiss={() => !busy && setSheetMode(null)}
             aria-labelledby="participation-sheet-title"
-            style={{ zIndex: Z_INDEX.mobileDrawer }}
-            className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4"
+            className="flex items-end justify-center sm:items-center sm:p-4"
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -644,7 +643,7 @@ export function ExperienceParticipationPanel({
               animate={{ y: 0, opacity: 1 }}
               exit={shouldReduceMotion ? { opacity: 0 } : { y: 36, opacity: 0 }}
               transition={{ duration: shouldReduceMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="relative w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-card)] sm:rounded-3xl sm:p-6"
+              className="relative max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-md rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-card)] sm:rounded-3xl sm:p-6"
             >
               <div className="mb-4 flex items-start justify-between gap-4">
                 <div className="flex items-center gap-2.5">
@@ -757,7 +756,7 @@ export function ExperienceParticipationPanel({
                 )}
               </div>
             </motion.div>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
     </>

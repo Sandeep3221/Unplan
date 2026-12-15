@@ -158,7 +158,7 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--success-soft)] text-[var(--success)]">
             <CheckCircle className="h-7 w-7" weight="fill" aria-hidden="true" />
           </div>
-          <h1 className="mt-4 text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)]">
+          <h1 className="mt-4 text-2xl font-bold tracking-tight text-[var(--ink)]">
             {createdClub.name} is live
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[var(--ink-secondary)]">
@@ -238,7 +238,7 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
                 return (
                   <label
                     key={cat.id}
-                    className={`flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-[13px] font-semibold transition-all ${
+                    className={`flex min-h-[44px] cursor-pointer focus-within:outline-2 focus-within:outline-[var(--accent)] items-center gap-2 rounded-xl border px-3 py-2 text-[13px] font-semibold transition-all ${
                       selected
                         ? "border-[var(--ink)] bg-[var(--ink)] text-[var(--canvas)]"
                         : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
@@ -254,9 +254,9 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
                     />
                     <InterestIcon
                       name={cat.name}
-                      className={`h-4 w-4 ${selected ? "text-[var(--accent)]" : "text-[var(--ink-muted)]"}`}
+                      className={`size-4 shrink-0 ${selected ? "text-[var(--accent)]" : "text-[var(--ink-muted)]"}`}
                     />
-                    <span className="truncate">{cat.name}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{cat.name}</span>
                   </label>
                 );
               })}
@@ -289,7 +289,7 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
             <legend className="text-sm font-semibold text-[var(--ink)]">Visibility</legend>
             <div className="grid gap-2.5 sm:grid-cols-2">
               <label
-                className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition-all ${
+                className={`flex cursor-pointer focus-within:outline-2 focus-within:outline-[var(--accent)] items-start gap-3 rounded-xl border p-3 transition-colors ${
                   visibility === "PUBLIC"
                     ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                     : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
@@ -314,7 +314,7 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
               </label>
 
               <label
-                className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition-all ${
+                className={`flex cursor-pointer focus-within:outline-2 focus-within:outline-[var(--accent)] items-start gap-3 rounded-xl border p-3 transition-colors ${
                   visibility === "PRIVATE"
                     ? "border-[var(--accent)] bg-[var(--accent-soft)]"
                     : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]"
@@ -353,7 +353,7 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What brings this club together, typical meetups, and who is welcome."
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
+              className={inputBaseClasses}
             />
           </div>
 
@@ -368,7 +368,7 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
               value={guidelines}
               onChange={(e) => setGuidelines(e.target.value)}
               placeholder="Ground rules, safety gear expectations, or meetup etiquette."
-              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
+              className={inputBaseClasses}
             />
           </div>
 
@@ -376,7 +376,7 @@ export function CommunityCreateForm({ profile }: { profile: Profile }) {
           <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
             <div className="grid gap-2">
               <span className="text-sm font-semibold text-[var(--ink)]">Avatar (optional)</span>
-              <label className="group relative flex h-24 w-24 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-dashed border-[var(--border-strong)] bg-[var(--surface-subtle)]">
+              <label className="group relative flex h-24 w-24 cursor-pointer focus-within:outline-2 focus-within:outline-[var(--accent)] items-center justify-center overflow-hidden rounded-full border border-dashed border-[var(--border-strong)] bg-[var(--surface-subtle)]">
                 {avatarPreview ? (
                   <Image unoptimized src={avatarPreview} alt="Avatar preview" fill className="object-cover" />
                 ) : (

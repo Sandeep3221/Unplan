@@ -144,14 +144,14 @@ export function SafetyPortal() {
 
   return (
     <div className="min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)]">
-      <header className="border-b border-[var(--border)] bg-[var(--surface)] px-4 py-3.5 sm:px-6 lg:px-8">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <Brand href={isSuspended ? "/safety" : "/home/discover"} />
+      <header className="border-b border-[var(--border)] bg-[var(--canvas)] px-4 pt-(--safe-area-top) sm:px-6 lg:px-8">
+        <div className="mx-auto flex min-h-14 max-w-4xl items-center justify-between gap-2">
+          <div className="flex shrink-0 items-center gap-2">
+            <Brand href={isSuspended ? "/safety" : "/home/discover"} className="min-h-11 shrink-0" />
             {!isSuspended && (
               <Link
                 href="/home/profile"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+                className="hidden min-h-11 items-center gap-1 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink)] sm:inline-flex"
               >
                 <ArrowLeft className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
                 <span>Back to app</span>
@@ -161,12 +161,12 @@ export function SafetyPortal() {
           <div className="flex items-center gap-2">
             <Link
               href="/guidelines"
-              className="text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--accent)]"
+              className="hidden min-h-11 items-center text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--accent)] sm:inline-flex"
             >
               Guidelines
             </Link>
-            <ThemeToggle className="h-9 w-9" />
-            <Button type="button" variant="ghost" size="sm" aria-label="Sign out" onClick={handleLogout} busy={signingOut}>
+            <ThemeToggle />
+            <Button type="button" variant="ghost" size="sm" aria-label="Sign out" className="max-sm:size-11 max-sm:px-0" onClick={handleLogout} busy={signingOut}>
               <SignOut className="h-4 w-4" weight="regular" aria-hidden="true" />
               <span className="hidden sm:inline">Sign out</span>
             </Button>
@@ -174,13 +174,21 @@ export function SafetyPortal() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
+      <main className="mx-auto max-w-4xl px-4 py-4 sm:px-6 sm:py-8">
+        <div className="mb-2 flex flex-wrap gap-x-4 sm:hidden">
+          {!isSuspended && (
+            <Link href="/home/profile" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--ink-secondary)]">
+              <ArrowLeft className="size-4" aria-hidden="true" /> Back to profile
+            </Link>
+          )}
+          <Link href="/guidelines" className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--ink-secondary)]">Guidelines</Link>
+        </div>
         <div className="grid gap-1">
-          <h1 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-3xl">
-            Account Safety & Appeals
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            Safety & appeals
           </h1>
           <p className="text-sm text-[var(--ink-secondary)]">
-            Review active restrictions, moderation decisions, appeals, and your submitted reports.
+            Review account restrictions, appeals, and reports.
           </p>
         </div>
 
@@ -264,14 +272,14 @@ export function SafetyPortal() {
             {/* Active Restrictions */}
             {restrictionsData.activeRestrictions.length > 0 && (
               <section className="grid gap-3">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                <h2 className="text-sm font-semibold text-[var(--ink-muted)]">
                   Active restrictions
                 </h2>
                 <div className="grid gap-3">
                   {restrictionsData.activeRestrictions.map((r) => (
                     <div
                       key={r.id}
-                      className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
+                      className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm font-bold text-[var(--ink)]">
@@ -281,7 +289,7 @@ export function SafetyPortal() {
                           {r.expiresAt ? `Expires ${formatShortDate(r.expiresAt)}` : "Indefinite"}
                         </span>
                       </div>
-                      <p className="mt-1.5 text-sm text-[var(--ink-secondary)]">{r.reason}</p>
+                      <p className="mt-1.5 text-sm text-[var(--ink-secondary)] [overflow-wrap:anywhere]">{r.reason}</p>
                       <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
                         Issued {formatShortDate(r.effectiveAt)}
                       </p>
@@ -295,13 +303,13 @@ export function SafetyPortal() {
             <section className="grid gap-3">
               <div className="flex items-center gap-2">
                 <Gavel className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                <h2 className="text-sm font-semibold text-[var(--ink-muted)]">
                   Moderation decisions eligible for appeal
                 </h2>
               </div>
 
               {restrictionsData.appealableDecisions.length === 0 ? (
-                <p className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--ink-muted)]">
+                <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm text-[var(--ink-muted)]">
                   No moderation actions on record for your account.
                 </p>
               ) : (
@@ -390,11 +398,11 @@ export function SafetyPortal() {
 
             {/* Submitted Appeals */}
             <section className="grid gap-3">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+              <h2 className="text-sm font-semibold text-[var(--ink-muted)]">
                 Your appeals
               </h2>
               {appeals.length === 0 ? (
-                <p className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--ink-muted)]">
+                <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm text-[var(--ink-muted)]">
                   You have not submitted any appeals.
                 </p>
               ) : (
@@ -402,10 +410,10 @@ export function SafetyPortal() {
                   {appeals.map((appeal) => (
                     <div
                       key={appeal.id}
-                      className="grid gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
+                      className="grid gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
+                        <span className="text-sm font-semibold text-[var(--accent)]">
                           {appeal.status.replace(/_/g, " ")}
                         </span>
                         <span className="text-[11px] text-[var(--ink-muted)]">
@@ -479,12 +487,12 @@ export function SafetyPortal() {
               <section className="grid gap-3">
                 <div className="flex items-center gap-2">
                   <Flag className="h-4 w-4 text-[var(--accent)]" weight="regular" aria-hidden="true" />
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                  <h2 className="text-sm font-semibold text-[var(--ink-muted)]">
                     Reports you submitted
                   </h2>
                 </div>
                 {reports.length === 0 ? (
-                  <p className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm text-[var(--ink-muted)]">
+                  <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm text-[var(--ink-muted)]">
                     You have not submitted any reports.
                   </p>
                 ) : (

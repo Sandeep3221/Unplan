@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -16,7 +17,6 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { Z_INDEX } from "@/lib/z-index";
 import {
   approveParticipant,
   listExperienceParticipants,
@@ -138,12 +138,10 @@ export function HostParticipantsSheet({
 
   return (
     <AnimatePresence>
-      <div
-        role="dialog"
-        aria-modal="true"
+      <Modal
+        onDismiss={() => !busyId && onClose()}
         aria-labelledby="host-participants-title"
-        style={{ zIndex: Z_INDEX.mobileDrawer }}
-        className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4"
+        className="flex items-end justify-center sm:items-center sm:p-4"
       >
         <motion.div
           initial={{ opacity: 0 }}
@@ -425,7 +423,7 @@ export function HostParticipantsSheet({
             )}
           </div>
         </motion.div>
-      </div>
+      </Modal>
     </AnimatePresence>
   );
 }

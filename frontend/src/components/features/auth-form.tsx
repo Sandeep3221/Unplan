@@ -200,17 +200,17 @@ export function AuthForm({ mode, nextPath }: { mode: AuthMode; nextPath?: string
     <AnimatePresence mode="wait">
       <motion.section
         key={stage}
-        initial={reduce ? false : { opacity: 0, y: 10 }}
+        initial={false}
         animate={{ opacity: 1, y: 0 }}
         exit={reduce ? undefined : { opacity: 0, y: -8 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
         aria-labelledby="auth-heading"
-        className="grid gap-6"
+        className="grid min-w-0 gap-5"
       >
         <div className="grid gap-2">
           <h1
             id="auth-heading"
-            className="text-3xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-4xl"
+            className="text-2xl leading-tight font-bold tracking-tight text-[var(--ink)] sm:text-4xl"
           >
             {titles[stage]}
           </h1>
@@ -293,7 +293,7 @@ export function AuthForm({ mode, nextPath }: { mode: AuthMode; nextPath?: string
                 <div className="flex justify-end">
                   <Link
                     href="/auth/recover"
-                    className="text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent)]"
+                    className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent)]"
                   >
                     Forgot password?
                   </Link>

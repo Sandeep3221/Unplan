@@ -1,11 +1,11 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { CheckCircle, Flag, ShieldCheck, WarningCircle, X } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { Z_INDEX } from "@/lib/z-index";
 import { submitReport } from "@/services/safety";
 import type { ReportReason, ReportTargetType } from "@/types/safety";
 
@@ -103,12 +103,10 @@ export function ReportSheet({
 
       <AnimatePresence>
         {isOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
+          <Modal
+            onDismiss={closeSheet}
             aria-labelledby="report-sheet-title"
-            style={{ zIndex: Z_INDEX.mobileDrawer }}
-            className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4"
+            className="flex items-end justify-center sm:items-center sm:p-4"
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -124,7 +122,7 @@ export function ReportSheet({
               animate={{ y: 0, opacity: 1 }}
               exit={reduce ? { opacity: 0 } : { y: 36, opacity: 0 }}
               transition={{ duration: reduce ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shadow-[var(--shadow-elevated)] sm:rounded-3xl sm:p-6"
+              className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(1rem+var(--safe-area-bottom))] shadow-[var(--shadow-elevated)] sm:rounded-3xl sm:p-6"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -221,7 +219,7 @@ export function ReportSheet({
                       value={explanation}
                       onChange={(e) => setExplanation(e.target.value)}
                       placeholder="Add context that helps moderators review this fairly..."
-                      className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
+                      className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-base md:text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:outline-none"
                     />
                   </div>
 
@@ -253,7 +251,7 @@ export function ReportSheet({
                 </form>
               )}
             </motion.div>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
     </>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -7,7 +8,6 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChatCircleDots, Prohibit, ShieldWarning, X } from "@phosphor-icons/react";
 import { ReportSheet } from "@/components/features/report-sheet";
 import { Button, buttonClasses } from "@/components/ui/button";
-import { Z_INDEX } from "@/lib/z-index";
 import { getPublicUserProfile, tryGetBearerToken } from "@/services/experiences";
 import { blockUser, createDirectConversation, unblockUser } from "@/services/messaging";
 
@@ -177,12 +177,10 @@ export function PublicProfileActions({ username }: { username: string }) {
       {/* Direct Message Request Sheet */}
       <AnimatePresence>
         {dmSheetOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
+          <Modal
+            onDismiss={() => !busy && setDmSheetOpen(false)}
             aria-labelledby="dm-sheet-title"
-            style={{ zIndex: Z_INDEX.mobileDrawer }}
-            className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4"
+            className="flex items-end justify-center sm:items-center sm:p-4"
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -197,7 +195,7 @@ export function PublicProfileActions({ username }: { username: string }) {
               initial={reduce ? { opacity: 1 } : { y: 36, opacity: 0.9 }}
               animate={{ y: 0, opacity: 1 }}
               exit={reduce ? { opacity: 0 } : { y: 36, opacity: 0 }}
-              className="relative w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
+              className="relative max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-md rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
             >
               <div className="mb-3 flex items-center justify-between">
                 <div>
@@ -251,25 +249,24 @@ export function PublicProfileActions({ username }: { username: string }) {
                 </Button>
               </div>
             </motion.form>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
 
       {/* Block Confirmation */}
       {blockConfirmOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{ zIndex: Z_INDEX.mobileDrawer }}
-          className="fixed inset-0 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+        <Modal
+          onDismiss={() => !busy && setBlockConfirmOpen(false)}
+          aria-label="Block member"
+          className="flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
         >
-          <div className="w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:rounded-2xl">
+          <div className="max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:rounded-2xl">
             <h2 className="text-lg font-bold text-[var(--ink)]">Block @{username}?</h2>
             <p className="mt-2 text-sm text-[var(--ink-secondary)]">
               Blocking prevents new direct message requests and hides your direct conversation with
               this person. You can unblock them anytime from your settings.
             </p>
-            <div className="mt-5 flex justify-end gap-2 pb-[env(safe-area-inset-bottom)] sm:pb-0">
+            <div className="mt-5 flex flex-wrap justify-end gap-2 pb-[env(safe-area-inset-bottom)] sm:pb-0">
               <Button
                 type="button"
                 variant="secondary"
@@ -290,7 +287,7 @@ export function PublicProfileActions({ username }: { username: string }) {
               </Button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

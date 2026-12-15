@@ -6,6 +6,8 @@ Use a current build, an isolated Neon branch with separate Auth, an isolated pri
 
 Run backend npm test for PGlite migrations and HTTP regressions with mock EdDSA identities, object storage, Realtime and Web Push. PGlite's socket adapter uses an embedded PostgreSQL session. It cannot establish independent Neon connection behavior. Run frontend npm test for token and onboarding unit checks and npm run test:e2e after building against the example.test fixtures used by CI. Browser CI covers public navigation, sessionless protected routes, layout, accessible form controls and the service worker.
 
+For Phase 9G layout regressions, run `npm run test:e2e -- --config playwright.visual.config.ts` from `frontend`. The separate Next app listens on loopback and uses test-only responses for populated, loading, empty and error states. It imports the shipped UI and leaves production authentication on the production server. Use `UNPLAN_VISUAL_CAPTURE=after` to write screenshots under `frontend/test-results/phase-9g/after`. The checks cover narrow navigation, overlapping controls, filter focus, safe-area spacing, text scaling, chat and dialog layout, contrast and scrollable admin tables. Use the staging suite for live accounts and a physical device for keyboard, cutout and standalone PWA behavior.
+
 | Isolated check | Status | Evidence |
 | --- | --- | --- |
 | Fresh migrations, authenticated API contracts, storage/realtime/push test doubles | PASS | Initial 12 backend regressions, including signed JWT claims, capacity, private communities, messaging and admin/safety. |

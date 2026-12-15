@@ -96,7 +96,8 @@ export function AdminCategoriesPage() {
           {state === "loading" ? (
             <div className="h-48 animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+            <div role="region" aria-label="Categories table" tabIndex={0}
+            className="max-w-full overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="border-b border-[var(--border)] bg-[var(--canvas)] text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
                   <tr>
@@ -144,14 +145,14 @@ export function AdminCategoriesPage() {
             placeholder="Display name (e.g. Trail Running)"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
           />
           <input
             required
             placeholder="Slug (e.g. trail-running)"
             value={slug}
             onChange={(e) => setSlug(e.target.value)}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 font-mono text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-3 font-mono text-xs text-[var(--ink)]"
           />
           <input
             type="number"
@@ -159,7 +160,7 @@ export function AdminCategoriesPage() {
             placeholder="Display order"
             value={displayOrder}
             onChange={(e) => setDisplayOrder(e.target.value)}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
           />
           <textarea
             rows={2}
@@ -253,7 +254,8 @@ export function AdminLocationsPage() {
           {state === "loading" ? (
             <div className="h-48 animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+            <div role="region" aria-label="Locations table" tabIndex={0}
+            className="max-w-full overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
               <table className="w-full border-collapse text-left text-xs">
                 <thead className="border-b border-[var(--border)] bg-[var(--canvas)] text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
                   <tr>
@@ -300,28 +302,28 @@ export function AdminLocationsPage() {
             placeholder="Town or city name (e.g. Mirik)"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
           />
           <input
             required
             placeholder="District"
             value={district}
             onChange={(e) => setDistrict(e.target.value)}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
           />
           <input
             required
             placeholder="State"
             value={locState}
             onChange={(e) => setLocState(e.target.value)}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
           />
           <input
             required
             placeholder="Country"
             value={country}
             onChange={(e) => setCountry(e.target.value)}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
+            className="min-h-11 max-w-full md:min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--canvas)] px-3 text-xs text-[var(--ink)]"
           />
           <Button type="submit" variant="primary" size="sm" busy={busy}>
             Add location
@@ -383,7 +385,8 @@ export function AdminAuditLogsPage() {
           <div className="rounded-xl bg-[var(--danger-soft)] p-4 text-xs text-[var(--danger)]">{error}</div>
         )}
         {state === "success" && (
-          <div className="overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <div role="region" aria-label="Audit logs table" tabIndex={0}
+            className="max-w-full overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]">
             <table className="w-full border-collapse text-left text-xs">
               <thead className="border-b border-[var(--border)] bg-[var(--canvas)] text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
                 <tr>

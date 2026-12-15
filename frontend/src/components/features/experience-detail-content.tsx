@@ -41,21 +41,27 @@ export function ExperienceDetailContent({ experience }: { experience: PublicExpe
   const isPrivateClub = experience.community?.visibility === "PRIVATE";
 
   return (
-    <main className="mx-auto max-w-5xl px-4 pb-28 pt-4 sm:px-6 sm:pt-7 md:pb-20 lg:px-8">
-      <div className="mb-4 flex items-center justify-between gap-3">
+    <main className="mx-auto max-w-5xl px-4 pb-[calc(7rem+var(--safe-area-bottom))] pt-2 sm:px-6 sm:pt-5 lg:pb-20 lg:px-8">
+      <div className="mb-2 flex items-center justify-between gap-2">
         <Link
           href={
             experience.community
               ? `/communities/${experience.community.slug}`
               : "/home/discover"
           }
-          className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
+          aria-label={experience.community ? `Back to ${experience.community.name}` : undefined}
+          className="inline-flex min-h-11 min-w-0 items-center gap-1.5 text-sm font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
         >
-          <ArrowLeft className="h-4 w-4" weight="regular" aria-hidden="true" />
-          <span>{experience.community ? experience.community.name : "Discover"}</span>
+          <ArrowLeft className="size-4 shrink-0" weight="regular" aria-hidden="true" />
+          {experience.community ? (
+            <>
+              <span className="sm:hidden">Club</span>
+              <span className="hidden min-w-0 [overflow-wrap:anywhere] sm:inline">{experience.community.name}</span>
+            </>
+          ) : <span>Discover</span>}
         </Link>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {!experience.isHost && (
             <ReportSheet
               targetType="EXPERIENCE"
@@ -125,7 +131,7 @@ export function ExperienceDetailContent({ experience }: { experience: PublicExpe
         )}
       </div>
 
-      <div className="mt-6 grid gap-8 lg:mt-8 lg:grid-cols-[1.45fr_1fr] lg:items-start lg:gap-12">
+      <div className="mt-4 grid min-w-0 gap-6 lg:mt-8 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-start lg:gap-12">
         <div className="divide-y divide-[var(--border)]">
           <header className="grid gap-2.5 pb-6">
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
@@ -138,14 +144,14 @@ export function ExperienceDetailContent({ experience }: { experience: PublicExpe
               <span className="text-[var(--ink-muted)]">{typeLabels[experience.type]}</span>
             </div>
 
-            <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-4xl">
+            <h1 className="text-2xl leading-tight font-bold tracking-tight [overflow-wrap:anywhere] sm:text-4xl">
               {experience.title}
             </h1>
 
             {experience.community && (
               <Link
                 href={`/communities/${experience.community.slug}`}
-                className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent)]"
+                className="inline-flex min-h-11 w-fit max-w-full flex-wrap items-center gap-1.5 rounded-lg px-1 py-1.5 [overflow-wrap:anywhere] text-xs font-semibold text-[var(--ink-secondary)] transition-colors hover:text-[var(--accent)]"
               >
                 {isPrivateClub ? (
                   <Lock className="h-3.5 w-3.5 text-[var(--accent)]" weight="fill" aria-hidden="true" />
@@ -197,7 +203,7 @@ export function ExperienceDetailContent({ experience }: { experience: PublicExpe
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-[var(--ink-muted)]">Hosted by</p>
-                  <p className="truncate text-sm font-bold text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:text-base">
+                  <p className="text-sm font-bold [overflow-wrap:anywhere] text-[var(--ink)] transition-colors group-hover:text-[var(--accent)] sm:text-base">
                     {hostName}
                   </p>
                   <p className="font-mono text-xs text-[var(--ink-muted)]">
@@ -223,7 +229,7 @@ export function ExperienceDetailContent({ experience }: { experience: PublicExpe
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-[var(--ink-muted)]">Hosted by</p>
-                  <p className="truncate text-sm font-bold text-[var(--ink)] sm:text-base">
+                  <p className="text-sm font-bold [overflow-wrap:anywhere] text-[var(--ink)] sm:text-base">
                     {hostName}
                   </p>
                 </div>

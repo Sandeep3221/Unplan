@@ -1,9 +1,9 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import { useState } from "react";
 import { WarningCircle, X } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
-import { Z_INDEX } from "@/lib/z-index";
 
 export function ConfirmReasonDialog({
   open,
@@ -41,17 +41,15 @@ export function ConfirmReasonDialog({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <Modal
+      onDismiss={() => !busy && onCancel()}
       aria-labelledby="confirm-reason-title"
-      style={{ zIndex: Z_INDEX.mobileDrawer }}
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="flex items-center justify-center p-4"
     >
-      <div onClick={onCancel} className="fixed inset-0 bg-black/50 backdrop-blur-[2px]" />
+      <div onClick={() => !busy && onCancel()} className="fixed inset-0 bg-black/50" />
       <form
         onSubmit={handleSubmit}
-        className="relative w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-elevated)]"
+        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto overscroll-contain rounded-xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-elevated)]"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id="confirm-reason-title" className="text-base font-extrabold text-[var(--ink)]">
@@ -62,7 +60,7 @@ export function ConfirmReasonDialog({
             aria-label="Close dialog"
             onClick={onCancel}
             disabled={busy}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)]"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)]"
           >
             <X className="h-4 w-4" weight="bold" aria-hidden="true" />
           </button>
@@ -71,7 +69,7 @@ export function ConfirmReasonDialog({
         <div className="mt-3 grid gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--canvas)] p-3 text-xs">
           <div>
             <span className="font-bold text-[var(--ink-muted)]">Target: </span>
-            <span className="font-semibold text-[var(--ink)]">{targetIdentity}</span>
+            <span className="font-semibold text-[var(--ink)] [overflow-wrap:anywhere]">{targetIdentity}</span>
           </div>
           <div>
             <span className="font-bold text-[var(--ink-muted)]">Action: </span>
@@ -91,7 +89,7 @@ export function ConfirmReasonDialog({
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="Enter clear moderation or administrative reason..."
+            placeholder="Enter the reason for this action"
             className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
           />
         </div>
@@ -106,7 +104,7 @@ export function ConfirmReasonDialog({
           </div>
         )}
 
-        <div className="mt-4 flex justify-end gap-2">
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
             Cancel
           </Button>
@@ -121,6 +119,6 @@ export function ConfirmReasonDialog({
           </Button>
         </div>
       </form>
-    </div>
+    </Modal>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { Modal } from "@/components/ui/modal";
 import Image from "next/image";
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
@@ -32,7 +33,6 @@ import { ReportSheet } from "@/components/features/report-sheet";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Field, inputBaseClasses } from "@/components/ui/field";
 import { InterestIcon } from "@/lib/interests";
-import { Z_INDEX } from "@/lib/z-index";
 import {
   approveCommunityMember,
   archiveCommunity,
@@ -496,10 +496,10 @@ export function CommunityDetailClient({
 
   return (
     <main className="mx-auto max-w-5xl px-4 pb-20 pt-4 sm:px-6 sm:pt-7 lg:px-8">
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-2 flex items-center justify-between gap-3">
         <Link
           href="/home/communities"
-          className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink)]"
+          className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink)]"
         >
           <ArrowLeft className="h-4 w-4" weight="regular" aria-hidden="true" />
           <span>Communities</span>
@@ -521,9 +521,9 @@ export function CommunityDetailClient({
       </div>
 
       {/* Club Identity Header */}
-      <section className="relative flex flex-col gap-5 border-b border-[var(--border)] pb-6 pt-5 sm:flex-row sm:items-end sm:justify-between">
+      <section className="relative flex min-w-0 flex-col gap-3 border-b border-[var(--border)] py-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex items-start gap-4">
-          <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)] ring-2 ring-[var(--canvas)] sm:h-20 sm:w-20">
+          <div className="relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)] ring-2 ring-[var(--canvas)] sm:h-20 sm:w-20">
             {avatarUrl && community.visibility === "PRIVATE" ? (
               <AuthorizedMediaImage apiPath={community.avatarUrl} alt="" />
             ) : avatarUrl ? (
@@ -547,7 +547,7 @@ export function CommunityDetailClient({
               </span>
             </div>
 
-            <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+            <h1 className="text-2xl leading-tight font-bold tracking-tight [overflow-wrap:anywhere] text-[var(--ink)] sm:text-3xl">
               {community.name}
             </h1>
 
@@ -590,7 +590,7 @@ export function CommunityDetailClient({
       {/* Private Club Restricted Preview vs Authorized Tabs */}
       {community.isPreviewOnly ? (
         <section className="mt-8 grid gap-5">
-          <p className="max-w-[65ch] whitespace-pre-line text-sm leading-relaxed text-[var(--ink-secondary)] sm:text-base">
+          <p className="max-w-[65ch] whitespace-pre-line text-sm [overflow-wrap:anywhere] leading-relaxed text-[var(--ink-secondary)] sm:text-base">
             {community.description}
           </p>
           <div className="flex flex-col items-start gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
@@ -614,7 +614,7 @@ export function CommunityDetailClient({
       ) : (
         <div className="mt-4 grid gap-6">
           {/* Sub-tabs */}
-          <div role="tablist" aria-label="Community sections" className="flex overflow-x-auto border-b border-[var(--border)]">
+          <div role="tablist" aria-label="Community sections" className="no-scrollbar -mx-4 flex scroll-px-4 overflow-x-auto border-b border-[var(--border)] px-4 md:mx-0 md:px-0">
             {(
               [
                 { id: "feed", label: "Feed" },
@@ -949,7 +949,7 @@ export function CommunityDetailClient({
             <div className="grid gap-6">
               <div className="grid gap-2">
                 <h2 className="text-base font-bold text-[var(--ink)]">About this club</h2>
-                <p className="max-w-[65ch] whitespace-pre-line text-sm leading-relaxed text-[var(--ink-secondary)]">
+                <p className="max-w-[65ch] whitespace-pre-line text-sm [overflow-wrap:anywhere] leading-relaxed text-[var(--ink-secondary)]">
                   {community.description}
                 </p>
               </div>
@@ -957,7 +957,7 @@ export function CommunityDetailClient({
               {community.guidelines && (
                 <div className="grid gap-2 border-t border-[var(--border)] pt-5">
                   <h2 className="text-base font-bold text-[var(--ink)]">Guidelines</h2>
-                  <p className="max-w-[65ch] whitespace-pre-line text-sm leading-relaxed text-[var(--ink-secondary)]">
+                  <p className="max-w-[65ch] whitespace-pre-line text-sm [overflow-wrap:anywhere] leading-relaxed text-[var(--ink-secondary)]">
                     {community.guidelines}
                   </p>
                 </div>
@@ -1138,12 +1138,10 @@ export function CommunityDetailClient({
       {/* Request to Join Private Community Bottom Sheet */}
       <AnimatePresence>
         {requestSheetOpen && (
-          <div
-            role="dialog"
-            aria-modal="true"
+          <Modal
+            onDismiss={() => !membershipBusy && setRequestSheetOpen(false)}
             aria-labelledby="comm-join-title"
-            style={{ zIndex: Z_INDEX.mobileDrawer }}
-            className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-4"
+            className="flex items-end justify-center sm:items-center sm:p-4"
           >
             <motion.div
               initial={{ opacity: 0 }}
@@ -1157,7 +1155,7 @@ export function CommunityDetailClient({
               initial={reduce ? { opacity: 1 } : { y: 36, opacity: 0.9 }}
               animate={{ y: 0, opacity: 1 }}
               exit={reduce ? { opacity: 0 } : { y: 36, opacity: 0 }}
-              className="relative w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
+              className="relative max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-md rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:rounded-3xl sm:p-6"
             >
               <div className="mb-4 flex items-center justify-between">
                 <h2 id="comm-join-title" className="text-lg font-bold text-[var(--ink)]">
@@ -1200,19 +1198,22 @@ export function CommunityDetailClient({
                 </Button>
               </div>
             </motion.div>
-          </div>
+          </Modal>
         )}
       </AnimatePresence>
 
       {/* Leave / Archive Confirmation Sheets */}
       {(leaveConfirmOpen || archiveConfirmOpen) && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          style={{ zIndex: Z_INDEX.mobileDrawer }}
-          className="fixed inset-0 flex items-end justify-center bg-black/50 backdrop-blur-[2px] sm:items-center sm:p-4"
+        <Modal
+          onDismiss={() => {
+            if (membershipBusy || settingsBusy) return;
+            setLeaveConfirmOpen(false);
+            setArchiveConfirmOpen(false);
+          }}
+          aria-label="Confirm membership change"
+          className="flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
         >
-          <div className="w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-elevated)] sm:rounded-2xl">
+          <div className="max-h-[90dvh] overflow-y-auto overscroll-contain w-full max-w-md rounded-t-3xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-elevated)] sm:rounded-2xl">
             <h2 className="text-lg font-bold text-[var(--ink)]">
               {archiveConfirmOpen
                 ? "Archive this community?"
@@ -1227,7 +1228,7 @@ export function CommunityDetailClient({
                   ? "You can send another request later if needed."
                   : "You can rejoin later unless restricted by club moderators."}
             </p>
-            <div className="mt-6 flex justify-end gap-2 pb-[env(safe-area-inset-bottom)] sm:pb-0">
+            <div className="mt-6 flex flex-wrap justify-end gap-2 pb-[env(safe-area-inset-bottom)] sm:pb-0">
               <Button
                 type="button"
                 variant="secondary"
@@ -1250,7 +1251,7 @@ export function CommunityDetailClient({
               </Button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </main>
   );

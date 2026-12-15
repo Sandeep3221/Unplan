@@ -28,14 +28,14 @@ export default async function AuthPage({
 
   return (
     <div className="grid min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)] lg:grid-cols-[1fr_1.05fr]">
-      <div className="flex flex-col justify-between px-4 py-6 sm:px-8 lg:px-12">
-        <header className="flex items-center justify-between gap-4">
-          <Brand />
+      <div className="flex min-w-0 flex-col justify-between px-4 pt-[calc(0.5rem+var(--safe-area-top))] pb-[calc(1rem+var(--safe-area-bottom))] sm:px-8 sm:py-6 lg:px-12">
+        <header className="flex items-center justify-between gap-2">
+          <Brand className="min-h-11 shrink-0" />
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <Link
               href="/"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
             >
               <ArrowLeft className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
               <span>Home</span>
@@ -43,13 +43,12 @@ export default async function AuthPage({
           </div>
         </header>
 
-        <main className="mx-auto my-8 w-full max-w-[420px] py-4">
+        <main className="mx-auto my-5 w-full max-w-md py-3 md:my-8">
           <AuthForm key={authMode} mode={authMode} nextPath={next} />
         </main>
 
-        <footer className="flex items-center justify-between border-t border-[var(--border)] pt-4 text-xs text-[var(--ink-muted)]">
+        <footer className="border-t border-[var(--border)] pt-4 text-xs text-[var(--ink-muted)]">
           <span>North Bengal and beyond</span>
-          <span>Discover. Connect. Go.</span>
         </footer>
       </div>
 

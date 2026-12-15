@@ -192,7 +192,7 @@ function ReportDetailBody({ reportId }: { reportId: string }) {
           </section>
 
           <section className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
                 Captured context snapshot (access audited)
               </h2>
