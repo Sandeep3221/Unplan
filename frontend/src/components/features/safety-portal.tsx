@@ -15,8 +15,7 @@ import {
 import { Brand } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { Button, buttonClasses } from "@/components/ui/button";
-import { authClient } from "@/lib/auth/client";
-import { closeRealtimeClient } from "@/lib/realtime/client";
+import { signOutMember } from "@/components/features/member-session";
 import {
   createAppeal,
   getMyRestrictions,
@@ -132,9 +131,7 @@ export function SafetyPortal() {
   async function handleLogout() {
     setSigningOut(true);
     try {
-      closeRealtimeClient();
-      await authClient.signOut();
-      location.replace("/");
+      await signOutMember();
     } catch {
       setSigningOut(false);
     }

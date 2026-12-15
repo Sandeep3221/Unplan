@@ -27,7 +27,7 @@ export function experiencesRouter(
 ) {
   const router = Router();
   const controller = createExperiencesController(db, storage);
-  const memberGuards = [...requireActiveMember(db, authUrl), requireOnboardedMember(db)];
+  const memberGuards = [...requireActiveMember(db, authUrl), requireOnboardedMember];
   const optionalMember = optionalActiveMember(db, authUrl);
 
   const mutationLimiter = createRateLimiter({

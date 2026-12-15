@@ -1,5 +1,8 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
+import { categoriesQuery, locationsQuery, memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState, type DragEvent } from "react";
@@ -30,22 +33,17 @@ import { listMyCommunities } from "@/services/communities";
 import {
   createDraftExperience,
   fetchAuthorizedCoverBlobUrl,
-  getCategories,
   getMyExperience,
-  getPublicLocations,
   publishExperience,
   removeExperienceCover,
   updateExperience,
   uploadExperienceCover,
 } from "@/services/experiences";
-import type { MyCommunityItem } from "@/types/community";
 import type {
-  CategoryOption,
   ExperiencePayload,
   ExperienceType,
   HostExperience,
   JoiningMethod,
-  LocationOption,
 } from "@/types/experience";
 import type { Profile } from "@/types/profile";
 
@@ -119,12 +117,27 @@ export function HostWizard({
 }) {
   const reduce = useReducedMotion();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const alive = useRef(false);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
 
   const [step, setStep] = useState(1);
   const [loadingInitial, setLoadingInitial] = useState(Boolean(editId));
-  const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [locations, setLocations] = useState<LocationOption[]>([]);
-  const [manageableCommunities, setManageableCommunities] = useState<MyCommunityItem[]>([]);
+  const categoriesResult = useQuery(categoriesQuery);
+  const locationsResult = useQuery(locationsQuery);
+  const categories = categoriesResult.data ?? [];
+  const locations = locationsResult.data ?? [];
+  const identity = useMemberIdentity();
+  const clubs = useQuery({
+    ...restrictedQuery,
+    queryKey: memberKey(identity, "host-clubs", "moderating"),
+    queryFn: ({ signal }) => listMyCommunities("moderating", signal),
+  });
+  const manageableCommunities = (clubs.data ?? []).filter((club) => club.status === "ACTIVE");
+
   const [communityId, setCommunityId] = useState<string>(initialCommunityId ?? "");
 
   const [experienceId, setExperienceId] = useState<string | null>(editId ?? null);
@@ -158,58 +171,46 @@ export function HostWizard({
   const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    Promise.all([
-      getCategories(),
-      getPublicLocations(),
-      listMyCommunities("moderating").catch(() => [] as MyCommunityItem[]),
-      editId ? getMyExperience(editId) : Promise.resolve(null),
-    ])
-      .then(async ([cats, locs, clubs, existing]) => {
-        if (!active) return;
-        setCategories(cats);
-        setLocations(locs);
-        setManageableCommunities(clubs.filter((c) => c.status === "ACTIVE"));
-
-        if (existing) {
-          setExperienceId(existing.id);
-          setExperienceStatus(existing.status);
-          setTitle(existing.title ?? "");
-          setCategoryId(existing.category?.id ?? "");
-          setCommunityId(existing.community?.id ?? "");
-          setType(existing.type);
-          setDescription(existing.description ?? "");
-          setLocationId(existing.location?.id ?? profile.location?.id ?? "");
-          setMeetingPoint(existing.meetingPoint ?? "");
-          setDestination(existing.destination ?? "");
-          setStartsAtLocal(toLocalInputValue(existing.startsAt));
-          setEndsAtLocal(toLocalInputValue(existing.endsAt));
-          setMaxCapacity(existing.maxCapacity ? String(existing.maxCapacity) : "10");
-          setJoiningMethod(existing.joiningMethod);
-          setRequirements(existing.requirements ?? "");
-          if (existing.coverImage) {
-            setHasCover(true);
-            try {
-              const blobUrl = await fetchAuthorizedCoverBlobUrl(existing.id);
-              if (active) setCoverPreviewUrl(blobUrl);
-            } catch {
-              // Storage unavailable; keep existing attachment flag.
-            }
-          }
+    if (!editId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void getMyExperience(editId, signal)
+      .then((existing) => {
+        if (signal.aborted) return;
+        setExperienceId(existing.id);
+        setExperienceStatus(existing.status);
+        setTitle(existing.title ?? "");
+        setCategoryId(existing.category?.id ?? "");
+        setCommunityId(existing.community?.id ?? "");
+        setType(existing.type);
+        setDescription(existing.description ?? "");
+        setLocationId(existing.location?.id ?? profile.location?.id ?? "");
+        setMeetingPoint(existing.meetingPoint ?? "");
+        setDestination(existing.destination ?? "");
+        setStartsAtLocal(toLocalInputValue(existing.startsAt));
+        setEndsAtLocal(toLocalInputValue(existing.endsAt));
+        setMaxCapacity(existing.maxCapacity ? String(existing.maxCapacity) : "10");
+        setJoiningMethod(existing.joiningMethod);
+        setRequirements(existing.requirements ?? "");
+        setHasCover(Boolean(existing.coverImage));
+        setLoadingInitial(false);
+        if (existing.coverImage) {
+          void fetchAuthorizedCoverBlobUrl(existing.id, signal).then((url) => {
+            if (signal.aborted) URL.revokeObjectURL(url);
+            else setCoverPreviewUrl((prev) => {
+              if (!prev) return url;
+              URL.revokeObjectURL(url);
+              return prev;
+            });
+          }).catch(() => {});
         }
       })
-      .catch((err) => {
-        if (active) {
-          setError(err instanceof Error ? err.message : "Unable to load hosting setup.");
-        }
-      })
-      .finally(() => {
-        if (active) setLoadingInitial(false);
+      .catch((err: unknown) => {
+        if (signal.aborted) return;
+        setError(err instanceof Error ? err.message : "Unable to load hosting setup.");
+        setLoadingInitial(false);
       });
-
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [editId, profile.location?.id]);
 
   useEffect(() => {
@@ -364,9 +365,9 @@ export function HostWizard({
       const updated = await uploadExperienceCover(targetId, file, (pct) => {
         setUploadProgress(pct);
       });
+      if (!alive.current) return;
       setHasCover(Boolean(updated.coverImage));
-      const blobUrl = await fetchAuthorizedCoverBlobUrl(targetId);
-      setCoverPreviewUrl(blobUrl);
+      setCoverPreviewUrl(URL.createObjectURL(file));
       setNotice("Cover photo uploaded.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to upload cover image.");
@@ -1059,13 +1060,13 @@ export function HostWizard({
           </motion.div>
         </AnimatePresence>
 
-        {error && (
+        {(error || categoriesResult.isError || locationsResult.isError) && (
           <div
             role="alert"
             className="mt-5 flex items-start gap-2.5 rounded-xl border border-[var(--danger)]/30 bg-[var(--danger-soft)] px-3.5 py-3 text-sm font-medium text-[var(--danger)]"
           >
             <WarningCircle className="mt-0.5 h-4 w-4 shrink-0" weight="fill" aria-hidden="true" />
-            <span>{error}</span>
+            <span>{error || "Could not load hosting options."}</span>
           </div>
         )}
 

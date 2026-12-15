@@ -1,13 +1,14 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ArrowLeft, CheckCircle, MapPin, User, WarningCircle } from "@phosphor-icons/react";
 import { account } from "@/services/account";
 import { Button } from "@/components/ui/button";
 import { Field, inputBaseClasses } from "@/components/ui/field";
 import { InterestIcon } from "@/lib/interests";
-import type { Option, Profile } from "@/types/profile";
+import { useProfileOptions } from "@/hooks/member-queries";
+import type { Profile } from "@/types/profile";
 
 export function ProfileEditor({
   profile,
@@ -27,24 +28,11 @@ export function ProfileEditor({
   const [bio, setBio] = useState(profile.bio ?? "");
   const [image, setImage] = useState(profile.profileImageUrl ?? "");
   const [previewBroken, setPreviewBroken] = useState(false);
-  const [choices, setChoices] = useState<{ locations: Option[]; interests: Option[] } | null>(null);
-  const [message, setMessage] = useState("");
+  const options = useProfileOptions();
+  const choices = options.data;
+  const [formMessage, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([account<Option[]>("/locations"), account<Option[]>("/interests")])
-      .then(([locations, interests]) => {
-        if (active) setChoices({ locations, interests });
-      })
-      .catch(() => {
-        if (active) setMessage("Unable to load profile options.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [attempt]);
+  const message = formMessage || (options.isError ? "Unable to load profile options." : "");
 
   function toggleInterest(id: string, checked: boolean) {
     setMessage("");
@@ -283,7 +271,7 @@ export function ProfileEditor({
               size="sm"
               onClick={() => {
                 setMessage("");
-                setAttempt(attempt + 1);
+                void options.refetch();
               }}
             >
               Retry loading options

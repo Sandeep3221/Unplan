@@ -1,5 +1,6 @@
 import { apiBaseUrl } from "@/lib/api";
-import { getBearerToken } from "@/services/experiences";
+import { apiFetch, notifyAccountAccessLost } from "@/lib/api-client";
+
 import type {
   AdminAppealItem,
   AdminAuditLogItem,
@@ -36,22 +37,7 @@ export class AdminApiError extends Error {
 }
 
 async function adminRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = await getBearerToken();
-  const headers: Record<string, string> = {
-    Authorization: "Bearer " + token,
-    ...(options.headers as Record<string, string> | undefined),
-  };
-  if (options.body) {
-    headers["Content-Type"] = "application/json";
-  }
-
-  const response = await fetch(apiBaseUrl + path, {
-    ...options,
-    cache: "no-store",
-    credentials: "omit",
-    redirect: "error",
-    headers,
-  });
+  const response = await apiFetch(apiBaseUrl + path, options);
 
   const payload = (await response.json().catch(() => null)) as
     | { success: true; data: T }
@@ -59,6 +45,7 @@ async function adminRequest<T>(path: string, options: RequestInit = {}): Promise
     | null;
 
   if (!response.ok || !payload || !payload.success) {
+    if (payload && "error" in payload) notifyAccountAccessLost(payload.error?.code);
     const err = payload && !payload.success ? payload.error : undefined;
     throw new AdminApiError(
       err?.message ?? "Admin request failed.",

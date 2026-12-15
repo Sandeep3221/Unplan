@@ -23,6 +23,7 @@ import { LocalScheduleText } from "@/components/features/experience-detail-actio
 import { ExperienceShareButton } from "@/components/features/experience-detail-actions";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Z_INDEX } from "@/lib/z-index";
+import { AUTH_SESSION_CHANGED } from "@/lib/auth/token";
 import {
   getMyParticipation,
   joinExperience,
@@ -70,36 +71,52 @@ export function ExperienceParticipationPanel({
   const [actionNotice, setActionNotice] = useState("");
 
   useEffect(() => {
-    let active = true;
-    tryGetBearerToken()
-      .then((token) => {
-        if (!active) return null;
-        if (!token) {
-          setSignedIn(false);
+    let pending: AbortController | undefined;
+    const revalidate = () => {
+      pending?.abort();
+      pending = new AbortController();
+      const { signal } = pending;
+      void tryGetBearerToken()
+        .then((token) => {
+          if (signal.aborted) return null;
+          if (!token) {
+            setSignedIn(false);
+            setPrivateDetails(null);
+            setParticipation(null);
+            setAuthResolved(true);
+            return null;
+          }
+          setSignedIn(true);
+          return getMyParticipation(experience.id, signal);
+        })
+        .then((data) => {
+          if (signal.aborted || !data) return;
+          setIsHost(data.isHost);
+          setIsSaved(data.isSaved);
+          setParticipation(data.participation);
+          setConfirmedCount(data.confirmedCount);
+          setMaxCapacity(data.maxCapacity);
+          setRemainingSpots(data.remainingSpots);
+          setPrivateDetails(data.privateDetails);
           setAuthResolved(true);
-          return null;
-        }
-        setSignedIn(true);
-        return getMyParticipation(experience.id);
-      })
-      .then((data) => {
-        if (!active || !data) return;
-        setIsHost(data.isHost);
-        setIsSaved(data.isSaved);
-        setParticipation(data.participation);
-        setConfirmedCount(data.confirmedCount);
-        setMaxCapacity(data.maxCapacity);
-        setRemainingSpots(data.remainingSpots);
-        setPrivateDetails(data.privateDetails);
-        setAuthResolved(true);
-      })
-      .catch(() => {
-        if (!active) return;
-        setAuthResolved(true);
-      });
+        })
+        .catch(() => {
+          if (signal.aborted) return;
+          setPrivateDetails(null);
+          setParticipation(null);
+          setAuthResolved(true);
+        });
+    };
+    const onVisibility = () => { if (document.visibilityState === "visible") revalidate(); };
+    const onSession = () => { setPrivateDetails(null); setParticipation(null); revalidate(); };
+    revalidate();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(AUTH_SESSION_CHANGED, onSession);
 
     return () => {
-      active = false;
+      pending?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(AUTH_SESSION_CHANGED, onSession);
     };
   }, [experience.id]);
 

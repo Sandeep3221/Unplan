@@ -54,7 +54,10 @@ export const conversationsListQuery = z.object({
 export const messagesListQuery = z.object({
   beforeSeq: z.coerce.number().int().min(1).optional(),
   afterSeq: z.coerce.number().int().min(0).optional(),
+  changedSince: z.iso.datetime().transform((value) => new Date(value)).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(30),
+}).refine((query) => !query.changedSince || (query.afterSeq !== undefined && query.beforeSeq === undefined), {
+  message: "Message reconciliation requires afterSeq without beforeSeq.",
 });
 
 export const sendMessageInput = z.strictObject({

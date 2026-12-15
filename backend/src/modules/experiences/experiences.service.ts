@@ -37,6 +37,16 @@ export const experienceInclude = {
 
 export type ExperienceRow = Prisma.ExperienceGetPayload<{ include: typeof experienceInclude }>;
 
+export const publicExperienceSelect = {
+  ...experienceInclude,
+  coverImage: { select: { id: true, mimeType: true, fileSize: true } },
+  id: true, slug: true, title: true, description: true, type: true, status: true,
+  destination: true, startsAt: true, endsAt: true, maxCapacity: true, joiningMethod: true,
+  requirements: true, publishedAt: true, createdAt: true, updatedAt: true, hostId: true,
+} as const satisfies Prisma.ExperienceSelect;
+
+type PublicExperienceRow = Prisma.ExperienceGetPayload<{ select: typeof publicExperienceSelect }>;
+
 export function deriveTemporalState(
   status: ExperienceRow["status"],
   startsAt: Date | null,
@@ -59,7 +69,7 @@ interface ViewerContext {
 }
 
 export function toPublicDto(
-  row: ExperienceRow,
+  row: PublicExperienceRow,
   now = new Date(),
   viewer?: ViewerContext
 ) {
@@ -765,38 +775,27 @@ export async function listPublicExperiences(
 
   const skip = (query.page - 1) * query.limit;
 
-  const [total, rows] = await db.$transaction([
-    db.experience.count({ where }),
-    db.experience.findMany({
-      where,
-      include: experienceInclude,
-      orderBy,
-      skip,
-      take: query.limit,
-    }),
+  const pageRows = await db.experience.findMany({
+    where, select: publicExperienceSelect, orderBy, skip, take: query.limit + 1,
+  });
+  const rows = pageRows.slice(0, query.limit);
+  // A nonempty final page (or an empty first page) determines the exact total.
+  const experienceIds = rows.map((row) => row.id);
+  const [total, saved, participation] = await Promise.all([
+    pageRows.length <= query.limit && (pageRows.length > 0 || skip === 0)
+      ? skip + pageRows.length
+      : db.experience.count({ where }),
+    viewerUserId && experienceIds.length ? db.savedExperience.findMany({
+      where: { userId: viewerUserId, experienceId: { in: experienceIds } },
+      select: { experienceId: true },
+    }) : [],
+    viewerUserId && experienceIds.length ? db.experienceParticipant.findMany({
+      where: { userId: viewerUserId, experienceId: { in: experienceIds } },
+      select: { experienceId: true, status: true },
+    }) : [],
   ]);
-
-  let savedIds = new Set<string>();
-  let participationMap = new Map<string, ParticipationStatus>();
-
-  if (viewerUserId && rows.length > 0) {
-    const experienceIds = rows.map((row) => row.id);
-    const [savedRows, participationRows] = await Promise.all([
-      db.savedExperience.findMany({
-        where: { userId: viewerUserId, experienceId: { in: experienceIds } },
-        select: { experienceId: true },
-      }),
-      db.experienceParticipant.findMany({
-        where: { userId: viewerUserId, experienceId: { in: experienceIds } },
-        select: { experienceId: true, status: true },
-      }),
-    ]);
-    savedIds = new Set(savedRows.map((row) => row.experienceId));
-    participationMap = new Map(
-      participationRows.map((row) => [row.experienceId, row.status])
-    );
-  }
-
+  const savedIds = new Set(saved.map((row) => row.experienceId));
+  const participationMap = new Map(participation.map((row) => [row.experienceId, row.status]));
   const totalPages = Math.max(1, Math.ceil(total / query.limit));
   return {
     items: rows.map((row) =>

@@ -2,9 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { discoveryFreshMs, hasPrivateDiscoveryData, memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
 import {
   Bell,
   CalendarBlank,
@@ -20,26 +22,22 @@ import {
   User,
   UsersThree,
 } from "@phosphor-icons/react";
-import { NotificationTypeIcon } from "@/components/features/notifications-centre";
+import { NotificationTypeIcon } from "./notification-type-icon";
 import { Brand } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { formatChatRelativeTime } from "@/lib/date-time";
 import {
   notifyNotificationsUpdated,
-  subscribeMessagesUpdated,
-  subscribeNotificationsUpdated,
-  subscribeRealtimeSignal,
 } from "@/lib/realtime/client";
 import { Z_INDEX } from "@/lib/z-index";
-import { getInboxRealtime, getUnreadCount } from "@/services/messaging";
+import { getUnreadCount } from "@/services/messaging";
 import {
-  getNotificationsRealtime,
   getUnreadNotificationCount,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
 } from "@/services/notifications";
-import type { NotificationItem } from "@/types/notifications";
+import type { NotificationItem, NotificationsPageResponse, UnreadNotificationsResponse } from "@/types/notifications";
 import type { Profile } from "@/types/profile";
 
 export const desktopNavItems = [
@@ -62,6 +60,11 @@ export const mobileNavItems = [
   },
   { path: "profile", mobileLabel: "Profile", icon: User },
 ] as const;
+
+function canPrefetchOnConnection() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  return !connection?.saveData;
+}
 
 function AvatarBadge({ profile }: { profile: Profile | null }) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -104,21 +107,63 @@ export function MemberShell({
   children: ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const client = useQueryClient();
+  const identity = useMemberIdentity();
   const isOnboarding = section === "onboarding";
   const isMessagesRoute = section === "messages" || section === "messages-thread";
   const hasMobileNav = !isOnboarding && section !== "messages-thread";
   const isNotificationsRoute =
     section === "notifications" || section === "notifications-settings";
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
-  const [unreadTotal, setUnreadTotal] = useState(0);
-  const [unreadNotifs, setUnreadNotifs] = useState(0);
-  const [recentNotifs, setRecentNotifs] = useState<NotificationItem[]>([]);
-  const [recentLoading, setRecentLoading] = useState(false);
-  const [recentError, setRecentError] = useState(false);
+  const [menuPath, setMenuPath] = useState<string | null>(null);
+  const [notificationPath, setNotificationPath] = useState<string | null>(null);
+  const menuOpen = menuPath === pathname;
+  const notifOpen = notificationPath === pathname;
+  const enabled = Boolean(profile?.onboardingComplete);
+  const messageBadge = useQuery({
+    queryKey: memberKey(identity, "inbox", "unread-count"),
+    queryFn: ({ signal }) => getUnreadCount(signal),
+    staleTime: 15_000, enabled,
+  });
+  const notificationBadgeKey = memberKey(identity, "notifications", "unread-count");
+  const notificationBadge = useQuery({
+    queryKey: notificationBadgeKey,
+    queryFn: ({ signal }) => getUnreadNotificationCount(signal),
+    staleTime: 15_000, enabled,
+  });
+  const recentKey = memberKey(identity, "notifications", "recent", 6);
+  const recent = useQuery({
+    ...restrictedQuery, queryKey: recentKey, enabled: enabled && notifOpen,
+    queryFn: ({ signal }) => listNotifications({ filter: "all", limit: 6 }, signal),
+  });
+  const unreadTotal = (messageBadge.data?.unreadMessages ?? 0) + (messageBadge.data?.pendingRequests ?? 0);
+  const unreadNotifs = notificationBadge.data?.unreadCount ?? 0;
+  const recentNotifs = recent.data?.items ?? [];
+  const recentLoading = recent.isPending || (recent.isFetching && !recent.data);
+  const recentError = recent.isError;
   const [chatViewportHeight, setChatViewportHeight] = useState<number>();
   const menuRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+
+  function prefetchFeed(path: string) {
+    if (!enabled || section === path || (path !== "discover" && path !== "communities")) return;
+    if (canPrefetchOnConnection()) router.prefetch(`/home/${path}`, { kind: "full" });
+  }
+
+  function toggleNotifications() {
+    if (!notifOpen) void client.resetQueries({ queryKey: recentKey, exact: true });
+    setNotificationPath(notifOpen ? null : pathname);
+  }
+
+  useEffect(() => {
+    if (!enabled || !canPrefetchOnConnection()) return;
+    const next = section === "communities" ? { route: "discover", resource: "discover" } :
+      section === "discover" ? { route: "communities", resource: "clubs" } : null;
+    if (!next) return;
+    const previousVisit = client.getQueryCache().findAll({ queryKey: memberKey(identity, next.resource) })
+      .some((query) => !query.state.isInvalidated && Date.now() - query.state.dataUpdatedAt < discoveryFreshMs && !hasPrivateDiscoveryData(query));
+    if (previousVisit) router.prefetch(`/home/${next.route}`, { kind: "full" });
+  }, [client, enabled, identity, router, section]);
 
   useEffect(() => {
     if (!isMessagesRoute || !window.visualViewport) return;
@@ -133,79 +178,15 @@ export function MemberShell({
   }, [isMessagesRoute]);
 
   useEffect(() => {
-    if (isOnboarding || !profile?.onboardingComplete) return;
-    let active = true;
-
-    async function refreshUnread() {
-      try {
-        const res = await getUnreadCount();
-        if (active) {
-          setUnreadTotal(res.unreadMessages + res.pendingRequests);
-        }
-      } catch {
-        // Non-blocking badge sync
-      }
-    }
-
-    void refreshUnread();
-    const unsubLocal = subscribeMessagesUpdated(() => {
-      void refreshUnread();
-    });
-    const unsubscribe = subscribeRealtimeSignal({
-      fetchDescriptor: getInboxRealtime,
-      onSignal: refreshUnread,
-      fallbackIntervalMs: 15_000,
-    });
-
-    return () => {
-      active = false;
-      unsubLocal();
-      unsubscribe();
-    };
-  }, [isOnboarding, profile?.onboardingComplete]);
-
-  useEffect(() => {
-    if (isOnboarding || !profile?.onboardingComplete) return;
-    let active = true;
-
-    async function refreshNotifUnread() {
-      try {
-        const res = await getUnreadNotificationCount();
-        if (active) {
-          setUnreadNotifs(res.unreadCount);
-        }
-      } catch {
-        // Non-blocking badge sync
-      }
-    }
-
-    void refreshNotifUnread();
-    const unsubLocal = subscribeNotificationsUpdated(() => {
-      void refreshNotifUnread();
-    });
-    const unsubscribe = subscribeRealtimeSignal({
-      fetchDescriptor: getNotificationsRealtime,
-      onSignal: refreshNotifUnread,
-      fallbackIntervalMs: 15_000,
-    });
-
-    return () => {
-      active = false;
-      unsubLocal();
-      unsubscribe();
-    };
-  }, [isOnboarding, profile?.onboardingComplete]);
-
-  useEffect(() => {
     if (!notifOpen) return;
     function onPointerDown(event: MouseEvent) {
       if (notifRef.current && !notifRef.current.contains(event.target as Node)) {
-        setNotifOpen(false);
+        setNotificationPath(null);
       }
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setNotifOpen(false);
+        setNotificationPath(null);
         notifRef.current?.querySelector("button")?.focus();
       }
     }
@@ -217,29 +198,15 @@ export function MemberShell({
     };
   }, [notifOpen]);
 
-  async function handleOpenDesktopPanel() {
-    const nextOpen = !notifOpen;
-    setNotifOpen(nextOpen);
-    if (!nextOpen) return;
-    setRecentLoading(true);
-    setRecentError(false);
-    try {
-      const res = await listNotifications({ filter: "all", limit: 6 });
-      setRecentNotifs(res.items);
-    } catch {
-      setRecentError(true);
-    } finally {
-      setRecentLoading(false);
-    }
-  }
-
   async function handlePanelItemClick(item: NotificationItem) {
-    setNotifOpen(false);
+    setNotificationPath(null);
     if (!item.readAt) {
-      setRecentNotifs((prev) =>
-        prev.map((n) => (n.id === item.id ? { ...n, readAt: new Date().toISOString() } : n))
-      );
-      setUnreadNotifs((c) => Math.max(0, c - 1));
+      client.setQueryData<NotificationsPageResponse>(recentKey, (data) => data && {
+        ...data, items: data.items.map((notice) => notice.id === item.id ? { ...notice, readAt: new Date().toISOString() } : notice),
+      });
+      client.setQueryData<UnreadNotificationsResponse>(notificationBadgeKey, (badge) => badge && {
+        unreadCount: Math.max(0, badge.unreadCount - 1),
+      });
       await markNotificationRead(item.id).catch(() => {});
       notifyNotificationsUpdated();
     }
@@ -257,10 +224,10 @@ export function MemberShell({
 
   async function handlePanelMarkAllRead() {
     const cutoff = recentNotifs[0]?.createdAt ?? new Date().toISOString();
-    setRecentNotifs((prev) =>
-      prev.map((n) => (n.readAt ? n : { ...n, readAt: new Date().toISOString() }))
-    );
-    setUnreadNotifs(0);
+    client.setQueryData<NotificationsPageResponse>(recentKey, (data) => data && {
+      ...data, items: data.items.map((notice) => notice.readAt ? notice : { ...notice, readAt: new Date().toISOString() }),
+    });
+    client.setQueryData(notificationBadgeKey, { unreadCount: 0 });
     await markAllNotificationsRead(cutoff).catch(() => {});
     notifyNotificationsUpdated();
   }
@@ -269,12 +236,12 @@ export function MemberShell({
     if (!menuOpen) return;
     function onPointerDown(event: MouseEvent) {
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
+        setMenuPath(null);
       }
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setMenuOpen(false);
+        setMenuPath(null);
         menuRef.current?.querySelector("button")?.focus();
       }
     }
@@ -307,6 +274,9 @@ export function MemberShell({
                   <Link
                     key={item.path}
                     href={`/home/${item.path}`}
+                    prefetch={false}
+                    onMouseEnter={() => prefetchFeed(item.path)}
+                    onFocus={() => prefetchFeed(item.path)}
                     aria-current={active ? "page" : undefined}
                     className={`relative inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-semibold lg:px-2.5 lg:text-sm xl:px-3.5 transition-colors ${
                       active
@@ -385,7 +355,7 @@ export function MemberShell({
                 <div className="relative hidden md:block" ref={notifRef}>
                   <button
                     type="button"
-                    onClick={() => void handleOpenDesktopPanel()}
+                    onClick={toggleNotifications}
                     aria-expanded={notifOpen}
                     aria-haspopup="dialog"
                     aria-label={
@@ -432,7 +402,7 @@ export function MemberShell({
                           )}
                           <Link
                             href="/notifications/settings"
-                            onClick={() => setNotifOpen(false)}
+                            onClick={() => setNotificationPath(null)}
                             aria-label="Notification preferences"
                             className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
                           >
@@ -487,7 +457,7 @@ export function MemberShell({
                       <div className="border-t border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-2.5 text-center">
                         <Link
                           href="/notifications"
-                          onClick={() => setNotifOpen(false)}
+                          onClick={() => setNotificationPath(null)}
                           className="text-xs font-bold text-[var(--accent)] hover:underline"
                         >
                           View all notifications
@@ -505,12 +475,12 @@ export function MemberShell({
             <div className="relative hidden md:block" ref={menuRef}>
               <button
                 type="button"
-                onClick={() => setMenuOpen((prev) => !prev)}
+                onClick={() => setMenuPath(menuOpen ? null : pathname)}
                 aria-expanded={menuOpen}
                 aria-label="Account menu"
                 className="inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] pl-1 pr-2.5 text-sm font-semibold text-[var(--ink)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-subtle)] active:scale-[0.98]"
               >
-                <AvatarBadge profile={profile} />
+                <AvatarBadge profile={profile} key={profile?.profileImageUrl} />
                 <span className="hidden max-w-24 truncate text-xs font-semibold xl:inline">
                   {profile?.displayName || "Account"}
                 </span>
@@ -541,7 +511,7 @@ export function MemberShell({
                     <>
                       <Link
                         href="/home/profile"
-                        onClick={() => setMenuOpen(false)}
+                        onClick={() => setMenuPath(null)}
                         className="mt-1 flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
                       >
                         <User className="h-4 w-4" weight="regular" aria-hidden="true" />
@@ -549,7 +519,7 @@ export function MemberShell({
                       </Link>
                       <Link
                         href="/safety"
-                        onClick={() => setMenuOpen(false)}
+                        onClick={() => setMenuPath(null)}
                         className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
                       >
                         <ShieldCheck className="h-4 w-4" weight="regular" aria-hidden="true" />
@@ -558,7 +528,7 @@ export function MemberShell({
                       {profile?.role && profile.role !== "USER" && (
                         <Link
                             href="/admin"
-                          onClick={() => setMenuOpen(false)}
+                          onClick={() => setMenuPath(null)}
                           className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]/50"
                         >
                           <SlidersHorizontal className="h-4 w-4" weight="regular" aria-hidden="true" />
@@ -571,7 +541,7 @@ export function MemberShell({
                   <button
                     type="button"
                     onClick={() => {
-                      setMenuOpen(false);
+                      setMenuPath(null);
                       onLogout();
                     }}
                     disabled={signingOut}
@@ -624,6 +594,7 @@ export function MemberShell({
                 <Link
                   key={item.path}
                   href={`/home/${item.path}`}
+                  prefetch={false}
                   aria-current={active ? "page" : undefined}
                   className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[0.6875rem] leading-tight font-semibold transition-colors focus-visible:outline-offset-[-3px] active:bg-[var(--surface-subtle)] ${
                     active ? "text-[var(--accent)]" : "text-[var(--ink-secondary)]"

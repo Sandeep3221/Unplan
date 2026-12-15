@@ -7,6 +7,7 @@ import { WarningCircle } from "@phosphor-icons/react/ssr";
 import { auth } from "@/lib/auth/server";
 import { Brand } from "@/components/layout/brand";
 import { buttonClasses } from "@/components/ui/button";
+import { MemberSession } from "@/components/features/member-session";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -44,5 +45,6 @@ export default async function MemberLayout({ children }: { children: ReactNode }
   if (error && Number(error.status) >= 500) throw Error("Authentication service unavailable");
   if (!data?.user) redirect("/auth/login");
   if (!data.user.emailVerified) redirect("/auth/verify");
-  return children;
+  if (!data.session) redirect("/auth/login");
+  return <MemberSession key={data.session.id} userId={data.user.id} sessionId={data.session.id}>{children}</MemberSession>;
 }

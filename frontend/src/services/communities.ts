@@ -1,5 +1,6 @@
 import { apiBaseUrl } from "@/lib/api";
-import { getBearerToken, requestJson } from "@/services/experiences";
+import { apiFetch, notifyAccountAccessLost } from "@/lib/api-client";
+import { requestJson } from "@/services/experiences";
 import type {
   CommunityCommentsResponse,
   CommunityCommentItem,
@@ -28,7 +29,8 @@ export interface CommunityBrowseFilters {
 
 export function listCommunities(
   filters: CommunityBrowseFilters = {},
-  includeAuth = false
+  includeAuth = false,
+  signal?: AbortSignal,
 ): Promise<CommunityListResponse> {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
@@ -39,25 +41,25 @@ export function listCommunities(
   const query = params.toString();
   return requestJson<CommunityListResponse>(
     "/communities" + (query ? `?${query}` : ""),
-    {},
+    { signal },
     includeAuth ? "optional" : "none"
   );
 }
 
 export function listMyCommunities(
-  filter: "all" | "owned" | "moderating" | "joined" | "pending" = "all"
+  filter: "all" | "owned" | "moderating" | "joined" | "pending" = "all", signal?: AbortSignal
 ): Promise<MyCommunityItem[]> {
   return requestJson<MyCommunityItem[]>(
     `/account/communities?filter=${encodeURIComponent(filter)}`,
-    {},
+    { signal },
     "required"
   );
 }
 
-export function getCommunityBySlug(slug: string, includeAuth = false): Promise<CommunityDetail> {
+export function getCommunityBySlug(slug: string, includeAuth = false, signal?: AbortSignal): Promise<CommunityDetail> {
   return requestJson<CommunityDetail>(
     `/communities/${encodeURIComponent(slug)}`,
-    {},
+    { signal },
     includeAuth ? "optional" : "none"
   );
 }
@@ -94,25 +96,22 @@ export async function uploadCommunityImage(
   kind: "avatar" | "cover",
   file: File
 ): Promise<CommunityDetail> {
-  const token = await getBearerToken();
   const formData = new FormData();
   formData.append("image", file);
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${apiBaseUrl}/communities/${encodeURIComponent(id)}/${kind}`,
     {
       method: "PUT",
-      cache: "no-store",
-      credentials: "omit",
-      headers: { Authorization: "Bearer " + token },
       body: formData,
     }
   );
   const payload = (await response.json().catch(() => null)) as
     | { success: true; data: CommunityDetail }
-    | { success: false; error?: { message?: string } }
+    | { success: false; error?: { code?: string; message?: string } }
     | null;
   if (!response.ok || !payload || !payload.success) {
+    if (payload && "error" in payload) notifyAccountAccessLost(payload.error?.code);
     const message = payload && "error" in payload ? payload.error?.message : undefined;
     throw Error(message ?? `Failed to upload community ${kind}.`);
   }
@@ -251,25 +250,22 @@ export async function uploadPostMedia(
   postId: string,
   file: File
 ): Promise<CommunityPostItem> {
-  const token = await getBearerToken();
   const formData = new FormData();
   formData.append("image", file);
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${apiBaseUrl}/communities/${encodeURIComponent(id)}/posts/${encodeURIComponent(postId)}/media`,
     {
       method: "PUT",
-      cache: "no-store",
-      credentials: "omit",
-      headers: { Authorization: "Bearer " + token },
       body: formData,
     }
   );
   const payload = (await response.json().catch(() => null)) as
     | { success: true; data: CommunityPostItem }
-    | { success: false; error?: { message?: string } }
+    | { success: false; error?: { code?: string; message?: string } }
     | null;
   if (!response.ok || !payload || !payload.success) {
+    if (payload && "error" in payload) notifyAccountAccessLost(payload.error?.code);
     const message = payload && "error" in payload ? payload.error?.message : undefined;
     throw Error(message ?? "Failed to upload post photo.");
   }

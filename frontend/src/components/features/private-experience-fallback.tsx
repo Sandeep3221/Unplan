@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { Compass } from "@phosphor-icons/react";
 import { ExperienceDetailContent } from "@/components/features/experience-detail-content";
 import { buttonClasses } from "@/components/ui/button";
-import { getPublicExperienceBySlug, tryGetBearerToken } from "@/services/experiences";
+import { AUTH_SESSION_CHANGED } from "@/lib/auth/token";
+import { getPublicExperienceBySlug } from "@/services/experiences";
 import type { PublicExperience } from "@/types/experience";
 
 export function PrivateExperienceFallback() {
@@ -18,23 +19,25 @@ export function PrivateExperienceFallback() {
 
   useEffect(() => {
     if (!slug) return;
-    let active = true;
-    tryGetBearerToken()
-      .then((token) => {
-        if (!active || !token) return null;
-        return getPublicExperienceBySlug(slug, true);
-      })
-      .then((exp) => {
-        if (active && exp) setExperience(exp);
-      })
-      .catch(() => {
-        // Truly missing or unauthorized
-      })
-      .finally(() => {
-        if (active) setChecking(false);
-      });
+    let pending: AbortController | undefined;
+    const revalidate = () => {
+      pending?.abort();
+      pending = new AbortController();
+      const { signal } = pending;
+      void getPublicExperienceBySlug(slug, true, signal)
+        .then((item) => { if (!signal.aborted) setExperience(item); })
+        .catch(() => { if (!signal.aborted) setExperience(null); })
+        .finally(() => { if (!signal.aborted) setChecking(false); });
+    };
+    const onVisibility = () => { if (document.visibilityState === "visible") revalidate(); };
+    const onSession = () => { setExperience(null); revalidate(); };
+    revalidate();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(AUTH_SESSION_CHANGED, onSession);
     return () => {
-      active = false;
+      pending?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(AUTH_SESSION_CHANGED, onSession);
     };
   }, [slug]);
 

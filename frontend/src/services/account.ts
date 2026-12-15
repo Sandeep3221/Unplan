@@ -1,5 +1,6 @@
 import { apiBaseUrl } from "@/lib/api";
-import { authClient } from "@/lib/auth/client";
+import { apiFetch, notifyAccountAccessLost } from "@/lib/api-client";
+import { SessionUnavailableError } from "@/lib/auth/token";
 
 export class AccountApiError extends Error {
   readonly status: number;
@@ -13,21 +14,13 @@ export class AccountApiError extends Error {
 }
 
 export async function account<T>(path: string, options?: RequestInit): Promise<T> {
-  // Better Auth's session token is opaque. The JWT plugin issues API bearer tokens.
-  const { data, error } = await authClient.token();
-  const token = data?.token;
-  if (error || !token || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) {
-    throw new AccountApiError("Your session is unavailable. Please sign in again.", 401, "UNAUTHORIZED");
-  }
-  const response = await fetch(apiBaseUrl + "/account" + path, {
-    ...options, cache: "no-store", credentials: "omit", redirect: "error",
-    headers: {
-      Authorization: "Bearer " + token,
-      ...(options?.body && { "Content-Type": "application/json" }),
-    },
+  const response = await apiFetch(apiBaseUrl + "/account" + path, options).catch((error: unknown) => {
+    if (error instanceof SessionUnavailableError) throw new AccountApiError(error.message, 401, "UNAUTHORIZED");
+    throw error;
   });
   const result = await response.json();
   if (!response.ok || !result.success) {
+    notifyAccountAccessLost(result.error?.code);
     throw new AccountApiError(
       result.error?.message ?? "Unable to load your account.",
       response.status,

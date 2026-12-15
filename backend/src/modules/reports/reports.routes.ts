@@ -30,7 +30,7 @@ export function reportsRouter(db: PrismaClient | undefined, authUrl?: string) {
   router.post(
     "/reports",
     ...requireActiveMember(db, authUrl),
-    requireOnboardedMember(db),
+    requireOnboardedMember,
     reportLimiter,
     ctrl.submitReport
   );

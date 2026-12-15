@@ -28,7 +28,7 @@ export interface RealtimeService {
 }
 
 // Include live authorization rows so an issued capability loses its matching rows on revocation.
-const conversationAccess = `
+export const conversationAccessJoins = `
   FROM "public"."ConversationMember" cm
   JOIN "public"."User" viewer ON viewer.id = cm."userId"
   JOIN "public"."Conversation" c ON c.id = cm."conversationId"
@@ -38,8 +38,9 @@ const conversationAccess = `
   LEFT JOIN "public"."Experience" e ON e.id = c."experienceId"
   LEFT JOIN "public"."ExperienceParticipant" ep ON ep."experienceId" = e.id AND ep."userId" = viewer.id
   LEFT JOIN "public"."Community" club ON club.id = COALESCE(c."communityId", e."communityId")
-  LEFT JOIN "public"."CommunityMember" membership ON membership."communityId" = club.id AND membership."userId" = viewer.id
-  WHERE cm."userId" = $1 AND viewer.status = 'ACTIVE' AND viewer."onboardingComplete"
+  LEFT JOIN "public"."CommunityMember" membership ON membership."communityId" = club.id AND membership."userId" = viewer.id`;
+
+export const conversationAccessConditions = `viewer.status = 'ACTIVE' AND viewer."onboardingComplete"
     AND (
       (c.type = 'DIRECT' AND outgoing."blockerId" IS NULL AND incoming."blockerId" IS NULL)
       OR (c.type = 'COMMUNITY' AND club."moderationStatus" = 'VISIBLE' AND membership.status = 'ACTIVE')
@@ -48,6 +49,8 @@ const conversationAccess = `
         AND (club.id IS NULL OR (club."moderationStatus" = 'VISIBLE'
           AND (club.visibility = 'PUBLIC' OR membership.status = 'ACTIVE'))))
     )`;
+
+const conversationAccess = `${conversationAccessJoins} WHERE cm."userId" = $1 AND ${conversationAccessConditions}`;
 
 export function createNeonRealtimeService(config: RealtimeConfig): RealtimeService {
   const sdk = createRealtime({

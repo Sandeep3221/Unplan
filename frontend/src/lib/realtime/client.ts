@@ -1,13 +1,12 @@
 "use client";
 
-import {
+import type {
   createRealtimeClient,
   QueryRefreshController,
-  type RawLiveQuerySubscription,
-  type RealtimeClient,
-  type SealedLiveQuery,
+  RawLiveQuerySubscription,
+  RealtimeClient,
+  SealedLiveQuery,
 } from "@neon/realtime/client";
-import { MessagingApiError } from "@/services/messaging";
 import type { RealtimeDescriptor } from "@/types/messaging";
 
 export type SyncStatus = "connecting" | "live" | "reconnecting" | "polling";
@@ -15,14 +14,14 @@ export type SyncStatus = "connecting" | "live" | "reconnecting" | "polling";
 let sharedClient: RealtimeClient | null = null;
 let sharedClientUrl: string | null = null;
 
-function getOrCreateClient(url: string): RealtimeClient {
+function getOrCreateClient(url: string, createClient: typeof createRealtimeClient): RealtimeClient {
   if (sharedClient && sharedClientUrl === url) {
     return sharedClient;
   }
   if (sharedClient) {
     sharedClient.close();
   }
-  sharedClient = createRealtimeClient({ url, logLevel: "silent" });
+  sharedClient = createClient({ url, logLevel: "silent" });
   sharedClientUrl = url;
   return sharedClient;
 }
@@ -63,7 +62,7 @@ export function subscribeNotificationsUpdated(listener: () => void): () => void 
 }
 
 function isRevokedAuthError(error: unknown): boolean {
-  if (error instanceof MessagingApiError) {
+  if (error instanceof Error && "status" in error) {
     return error.status === 401 || error.status === 403 || error.status === 404;
   }
   return false;
@@ -93,6 +92,8 @@ export function subscribeRealtimeSignal<Row>({
   let reconnectAttempt = 0;
   let signalInFlight = false;
   let signalQueued = false;
+  let starting = false;
+  let descriptorDisabled = false;
 
   function revokeAndDispose() {
     if (disposed) return;
@@ -108,7 +109,7 @@ export function subscribeRealtimeSignal<Row>({
   }
 
   async function runSignal() {
-    if (disposed) return;
+    if (disposed || document.visibilityState !== "visible") return;
     if (signalInFlight) {
       signalQueued = true;
       return;
@@ -167,7 +168,7 @@ export function subscribeRealtimeSignal<Row>({
     reconnectAttempt = Math.min(reconnectAttempt + 1, 5);
     reconnectTimer = window.setTimeout(() => {
       reconnectTimer = null;
-      if (!disposed) {
+      if (!disposed && document.visibilityState === "visible") {
         void start();
       }
     }, exp + jitter);
@@ -176,8 +177,8 @@ export function subscribeRealtimeSignal<Row>({
   function onVisibilityChange() {
     if (!disposed && document.visibilityState === "visible") {
       void runSignal();
-      if (!subscription && reconnectTimer !== null) {
-        window.clearTimeout(reconnectTimer);
+      if (!subscription && !descriptorDisabled) {
+        if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
         reconnectTimer = null;
         void start();
       }
@@ -186,7 +187,8 @@ export function subscribeRealtimeSignal<Row>({
   document.addEventListener("visibilitychange", onVisibilityChange);
 
   async function start() {
-    if (disposed) return;
+    if (disposed || starting) return;
+    starting = true;
     tearDownSubscription();
     onStatusChange?.(wasLive ? "reconnecting" : "connecting");
 
@@ -195,11 +197,14 @@ export function subscribeRealtimeSignal<Row>({
       if (disposed) return;
 
       if (!descriptor.enabled || !descriptor.url || !descriptor.sealedQuery) {
+        descriptorDisabled = true;
         startPolling("polling");
         return;
       }
 
-      const client = getOrCreateClient(descriptor.url);
+      const sdk = await import("@neon/realtime/client");
+      if (disposed) return;
+      const client = getOrCreateClient(descriptor.url, sdk.createRealtimeClient);
       const sealed = descriptor.sealedQuery as SealedLiveQuery<Row>;
       const sub = client.subscribe<Row>(sealed, { materialize: false });
       subscription = sub;
@@ -232,7 +237,7 @@ export function subscribeRealtimeSignal<Row>({
         }
       });
 
-      const controller = new QueryRefreshController<Row>({
+      const controller = new sdk.QueryRefreshController<Row>({
         query: sealed,
         subscription: sub,
         refreshQuery: async () => {
@@ -271,6 +276,8 @@ export function subscribeRealtimeSignal<Row>({
         startPolling(wasLive ? "reconnecting" : "polling");
         scheduleReconnect();
       }
+    } finally {
+      starting = false;
     }
   }
 

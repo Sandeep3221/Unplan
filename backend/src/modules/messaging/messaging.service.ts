@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "../../generated/prisma/client.ts";
 import { AppError } from "../../lib/http-error.ts";
 import { processImage } from "../../lib/image.ts";
-import type { RealtimeService } from "../../lib/realtime.ts";
+import { conversationAccessConditions, conversationAccessJoins, type RealtimeService } from "../../lib/realtime.ts";
 import { buildMessageAttachmentKey, type ObjectStorage } from "../../lib/storage.ts";
 import {
   markConversationMessageNotificationsRead,
@@ -835,52 +835,35 @@ export async function listMyConversations(
 }
 
 export async function getUnreadCount(db: PrismaClient, userId: string) {
-  const valid = await resolveAccessibleMemberConversations(db, userId);
-
-  const activeIds = valid
-    .filter(
-      ({ membership, evaluation }) =>
-        !membership.archived &&
-        !(
-          evaluation.conversation.type === "DIRECT" &&
-          evaluation.conversation.directRequestStatus === "DECLINED"
-        )
+  const [counts] = await db.$queryRaw<Array<{
+    unreadConversations: number;
+    unreadMessages: number;
+    pendingRequests: number;
+  }>>`
+    WITH accessible AS (
+      SELECT DISTINCT c.id, c.type, c."directRequestStatus", c."createdById", cm."lastReadSeq", c."lastMessageSeq"
+      ${Prisma.raw(conversationAccessJoins)}
+      WHERE cm."userId" = ${userId}::uuid AND NOT cm.archived
+        AND ${Prisma.raw(conversationAccessConditions)}
+        AND (c.type <> 'DIRECT' OR c."directRequestStatus" IS DISTINCT FROM 'DECLINED')
     )
-    .map(({ evaluation }) => evaluation.conversation.id);
-
-  const pendingRequests = valid.filter(
-    ({ membership, evaluation }) =>
-      !membership.archived &&
-      evaluation.conversation.type === "DIRECT" &&
-      evaluation.conversation.directRequestStatus === "PENDING" &&
-      evaluation.conversation.createdById !== userId
-  ).length;
-
-  let unreadMessages = 0;
-  let unreadConversations = 0;
-
-  if (activeIds.length > 0) {
-    const rows = await db.$queryRaw<Array<{ conversationId: string; unread: number }>>`
-      SELECT m."conversationId" AS "conversationId", COUNT(*)::int AS unread
+    SELECT
+      COUNT(*) FILTER (WHERE unread.count > 0)::int AS "unreadConversations",
+      COALESCE(SUM(unread.count), 0)::int AS "unreadMessages",
+      COUNT(*) FILTER (
+        WHERE accessible.type = 'DIRECT' AND accessible."directRequestStatus" = 'PENDING'
+          AND accessible."createdById" <> ${userId}::uuid
+      )::int AS "pendingRequests"
+    FROM accessible
+    CROSS JOIN LATERAL (
+      SELECT COUNT(*) AS count
       FROM "public"."Message" m
-      JOIN "public"."ConversationMember" cm
-        ON cm."conversationId" = m."conversationId" AND cm."userId" = ${userId}::uuid
-      WHERE m."conversationId" = ANY(${activeIds}::uuid[])
-        AND m."senderId" <> ${userId}::uuid
-        AND m."deletedAt" IS NULL
-        AND m."moderatedAt" IS NULL
-        AND m.seq > cm."lastReadSeq"
-      GROUP BY m."conversationId"
-    `;
-    unreadConversations = rows.length;
-    unreadMessages = rows.reduce((sum, r) => sum + r.unread, 0);
-  }
-
-  return {
-    unreadConversations,
-    unreadMessages,
-    pendingRequests,
-  };
+      WHERE accessible."lastMessageSeq" > accessible."lastReadSeq"
+        AND m."conversationId" = accessible.id AND m.seq > accessible."lastReadSeq"
+        AND m."senderId" <> ${userId}::uuid AND m."deletedAt" IS NULL AND m."moderatedAt" IS NULL
+    ) unread
+  `;
+  return counts;
 }
 
 export async function listMessages(
@@ -892,17 +875,28 @@ export async function listMessages(
   const evaluation = await loadAuthorizedConversation(db, conversationId, userId, true);
 
   if (query.afterSeq !== undefined) {
+    const since = query.changedSince;
     const rows = await db.message.findMany({
-      where: { conversationId, seq: { gt: query.afterSeq } },
+      where: since ? {
+        conversationId,
+        seq: { gte: Math.max(1, query.afterSeq - 249) },
+        OR: [
+          { seq: { gt: query.afterSeq } },
+          { editedAt: { gte: since } },
+          { deletedAt: { gte: since } },
+          { moderatedAt: { gte: since } },
+        ],
+      } : { conversationId, seq: { gt: query.afterSeq } },
       include: messageInclude,
       orderBy: [{ seq: "asc" }],
-      take: query.limit,
+      take: query.limit + (since ? 1 : 0),
     });
     return {
       conversation: formatConversationMeta(evaluation, userId),
-      items: rows.map(formatMessageDto),
+      items: rows.slice(0, query.limit).map(formatMessageDto),
       hasMoreOlder: false,
       latestSeq: evaluation.conversation.lastMessageSeq,
+      ...(since && { hasMoreChanges: rows.length > query.limit }),
     };
   }
 

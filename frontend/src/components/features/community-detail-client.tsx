@@ -33,6 +33,7 @@ import { ReportSheet } from "@/components/features/report-sheet";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Field, inputBaseClasses } from "@/components/ui/field";
 import { InterestIcon } from "@/lib/interests";
+import { AUTH_SESSION_CHANGED } from "@/lib/auth/token";
 import {
   approveCommunityMember,
   archiveCommunity,
@@ -121,36 +122,75 @@ export function CommunityDetailClient({
 
   // Hydrate authenticated view on mount
   useEffect(() => {
-    let active = true;
-    tryGetBearerToken()
-      .then((token) => {
-        if (!active) return null;
-        if (!token) {
-          setSignedIn(false);
+    let pending: AbortController | undefined;
+    function discardPrivateState() {
+      setCommunity(initialCommunity);
+      setExpItems([]);
+      setMembers([]);
+      setExpState("loading");
+      setMembersState("loading");
+      setEditingSettings(false);
+    }
+
+    function revalidate(initial: boolean) {
+      pending?.abort();
+      pending = new AbortController();
+      const { signal } = pending;
+      void tryGetBearerToken()
+        .then((token) => {
+          if (signal.aborted) return null;
+          if (!token) {
+            setSignedIn(false);
+            setAuthResolved(true);
+            discardPrivateState();
+            return null;
+          }
+          setSignedIn(true);
+          return getCommunityBySlug(slug, true, signal);
+        })
+        .then((fresh) => {
+          if (signal.aborted || !fresh) return;
+          setCommunity(fresh);
+          if (fresh.isPreviewOnly) {
+            setExpItems([]);
+            setMembers([]);
+            setExpState("loading");
+            setMembersState("loading");
+            setEditingSettings(false);
+          }
+          if (initial) {
+            setEditName(fresh.name);
+            setEditDesc(fresh.description);
+            setEditGuidelines(fresh.guidelines ?? "");
+            setEditCategoryId(fresh.category.id);
+            setEditLocationId(fresh.location.id);
+            setEditVisibility(fresh.visibility);
+          }
           setAuthResolved(true);
-          return null;
-        }
-        setSignedIn(true);
-        return getCommunityBySlug(slug, true);
-      })
-      .then((fresh) => {
-        if (!active || !fresh) return;
-        setCommunity(fresh);
-        setEditName(fresh.name);
-        setEditDesc(fresh.description);
-        setEditGuidelines(fresh.guidelines ?? "");
-        setEditCategoryId(fresh.category.id);
-        setEditLocationId(fresh.location.id);
-        setEditVisibility(fresh.visibility);
-        setAuthResolved(true);
-      })
-      .catch(() => {
-        if (active) setAuthResolved(true);
-      });
+        })
+        .catch(() => {
+          if (signal.aborted) return;
+          if (initialCommunity.visibility === "PRIVATE") discardPrivateState();
+          setAuthResolved(true);
+        });
+    }
+
+    function onVisibility() {
+      if (initialCommunity.visibility === "PRIVATE" && document.visibilityState === "visible") revalidate(false);
+    }
+    function onSessionChange() {
+      discardPrivateState();
+      revalidate(true);
+    }
+    revalidate(true);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(AUTH_SESSION_CHANGED, onSessionChange);
     return () => {
-      active = false;
+      pending?.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(AUTH_SESSION_CHANGED, onSessionChange);
     };
-  }, [slug]);
+  }, [initialCommunity, slug]);
 
   // Fetch experiences when tab === "experiences"
   useEffect(() => {

@@ -73,12 +73,13 @@ interface FailedPayload {
 }
 
 const EDIT_WINDOW_MS = 15 * 60 * 1000;
+const MESSAGE_PAGE_SIZE = 30;
 
 function mergeMessages(existing: MessageItem[], incoming: MessageItem[], replaceTail: boolean): MessageItem[] {
   if (replaceTail) {
-    const failedOptimistic = existing.filter((m) => m.optimisticStatus === "failed");
+    const optimistic = existing.filter((m) => m.optimisticStatus);
     const merged = [...incoming];
-    for (const opt of failedOptimistic) {
+    for (const opt of optimistic) {
       if (!merged.some((m) => m.clientMutationId === opt.clientMutationId)) {
         merged.push(opt);
       }
@@ -93,8 +94,14 @@ function mergeMessages(existing: MessageItem[], incoming: MessageItem[], replace
   for (const m of incoming) {
     byClientId.set(m.clientMutationId, m);
   }
+  const changed = new Map(incoming.map((message) => [message.id, message]));
 
-  return [...byClientId.values()].sort((a, b) => {
+  const reconciled = [...byClientId.values()].map((message) => {
+    if (!message.replyTo) return message;
+    const parent = changed.get(message.replyTo.id);
+    return parent ? { ...message, replyTo: { ...message.replyTo, content: parent.content, isDeleted: parent.isDeleted } } : message;
+  });
+  return reconciled.sort((a, b) => {
     const seqA = a.optimisticStatus ? Number.MAX_SAFE_INTEGER : a.seq;
     const seqB = b.optimisticStatus ? Number.MAX_SAFE_INTEGER : b.seq;
     if (seqA !== seqB) return seqA - seqB;
@@ -156,6 +163,9 @@ export function MessagingThread({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const stagedRef = useRef<StagedUpload[]>([]);
   const lastReadSentRef = useRef(0);
+  const syncCursor = useRef<{ afterSeq: number; changedSince: string } | null>(null);
+  const historyController = useRef<AbortController | null>(null);
+  const supportsDelta = useRef(true);
   const initialScrolledRef = useRef(false);
 
   useEffect(() => {
@@ -222,13 +232,16 @@ export function MessagingThread({
   const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    historyController.current = controller;
     initialScrolledRef.current = false;
     lastReadSentRef.current = 0;
+    syncCursor.current = null;
 
-    listMessages(conversationId, { limit: 30 })
+    listMessages(conversationId, { limit: MESSAGE_PAGE_SIZE }, controller.signal)
       .then((res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
+        syncCursor.current = { afterSeq: res.latestSeq, changedSince: res.conversation.updatedAt };
         setConversation(res.conversation);
         setMessages(res.items);
         setHasMoreOlder(res.hasMoreOlder);
@@ -238,7 +251,7 @@ export function MessagingThread({
         }
       })
       .catch((err) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (
           err instanceof MessagingApiError &&
           (err.status === 401 || err.status === 403 || err.status === 404)
@@ -251,9 +264,7 @@ export function MessagingThread({
         }
       });
 
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [conversationId, reloadTick, markReadIfNeeded]);
 
   // Scroll to bottom once initial messages render
@@ -264,30 +275,39 @@ export function MessagingThread({
     }
   }, [loadState, messages.length]);
 
-  const syncLatest = useCallback(async () => {
+  const syncLatest = useCallback(async (signal: AbortSignal) => {
     const container = scrollRef.current;
     const nearBottom = container
       ? container.scrollHeight - container.scrollTop - container.clientHeight < 140
       : true;
 
-    const res = await listMessages(conversationId, { limit: 30 });
+    const cursor = syncCursor.current;
+    if (!cursor) return;
+    const tail = { limit: MESSAGE_PAGE_SIZE };
+    let res = await listMessages(conversationId, supportsDelta.current ? { ...cursor, ...tail } : tail, signal);
+    const deltaOverflow = res.hasMoreChanges === true;
+    if (supportsDelta.current && res.hasMoreChanges === undefined) {
+      supportsDelta.current = false;
+      res = await listMessages(conversationId, tail, signal);
+    } else if (deltaOverflow) {
+      res = await listMessages(conversationId, tail, signal);
+    }
+    if (signal.aborted) return;
+    const firstSeq = res.items[0]?.seq ?? 0;
+    const replaceTail = deltaOverflow || (!supportsDelta.current && cursor.afterSeq > 0 && firstSeq > cursor.afterSeq + 1);
+    syncCursor.current = { afterSeq: res.latestSeq, changedSince: res.conversation.updatedAt };
     setConversation(res.conversation);
-
-    setMessages((prev) => {
-      const prevMaxSeq = prev.reduce((max, m) => (!m.optimisticStatus && m.seq > max ? m.seq : max), 0);
-      const incomingMinSeq = res.items.length > 0 ? res.items[0].seq : 0;
-      const hasGap = prevMaxSeq > 0 && incomingMinSeq > prevMaxSeq + 1;
-      if (hasGap) {
-        setHasMoreOlder(res.hasMoreOlder);
-      }
-      return mergeMessages(prev, res.items, hasGap);
-    });
+    if (replaceTail) setHasMoreOlder(res.hasMoreOlder);
+    if (replaceTail || res.items.length) setMessages((prev) => mergeMessages(prev, res.items, replaceTail));
+    if (replaceTail || res.items.some((item) => item.isDeleted)) {
+      setLightboxUrl((url) => replaceTail || res.items.some((item) => item.isDeleted && url?.includes(`/messages/${item.id}/attachments/`)) ? null : url);
+    }
 
     if (document.visibilityState === "visible") {
       void markReadIfNeeded(res.conversation, res.latestSeq);
     }
 
-    if (nearBottom) {
+    if (nearBottom && (replaceTail || res.items.some((item) => item.seq > cursor.afterSeq))) {
       requestAnimationFrame(() => {
         if (scrollRef.current) {
           scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -298,12 +318,18 @@ export function MessagingThread({
 
   useEffect(() => {
     if (loadState !== "success") return;
+    const controller = new AbortController();
 
     const unsubscribe = subscribeRealtimeSignal({
       fetchDescriptor: () => getConversationRealtime(conversationId),
-      onSignal: syncLatest,
+      onSignal: () => syncLatest(controller.signal),
       onStatusChange: setSyncStatus,
       onAccessRevoked: () => {
+        controller.abort();
+        historyController.current?.abort();
+        setMessages([]);
+        setConversation(null);
+        setLightboxUrl(null);
         setErrorMsg("You no longer have access to this conversation.");
         setLoadState("revoked");
         notifyMessagesUpdated();
@@ -312,6 +338,7 @@ export function MessagingThread({
     });
 
     return () => {
+      controller.abort();
       unsubscribe();
     };
   }, [conversationId, loadState, syncLatest]);
@@ -325,11 +352,13 @@ export function MessagingThread({
     const prevScrollHeight = container?.scrollHeight ?? 0;
 
     setLoadingOlder(true);
+    const signal = historyController.current?.signal;
     try {
       const res = await listMessages(conversationId, {
         beforeSeq: oldestServerMsg.seq,
-        limit: 30,
-      });
+        limit: MESSAGE_PAGE_SIZE,
+      }, signal);
+      if (signal?.aborted) return;
       setHasMoreOlder(res.hasMoreOlder);
       setMessages((prev) => mergeMessages(prev, res.items, false));
 

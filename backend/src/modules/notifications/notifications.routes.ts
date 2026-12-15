@@ -14,7 +14,7 @@ export function notificationsRouter(
 ) {
   const router = Router();
   const controller = createNotificationsController(db, realtime, pushService);
-  const memberGuards = [...requireActiveMember(db, authUrl), requireOnboardedMember(db)];
+  const memberGuards = [...requireActiveMember(db, authUrl), requireOnboardedMember];
 
   const mutationLimiter = createRateLimiter({
     windowMs: 60_000,

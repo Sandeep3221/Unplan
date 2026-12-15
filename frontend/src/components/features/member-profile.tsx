@@ -2,7 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { memberKey, useMemberIdentity } from "@/hooks/member-queries";
 import {
   Bell,
   EnvelopeSimple,
@@ -33,42 +35,30 @@ export function MemberProfile({
   onLogout: () => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
-  const [blockedState, setBlockedState] = useState<"loading" | "error" | "success">("loading");
-  const [blockedError, setBlockedError] = useState("");
-  const [blockedUsers, setBlockedUsers] = useState<BlockedUserItem[]>([]);
+  const client = useQueryClient();
+  const identity = useMemberIdentity();
+  const blockedKey = memberKey(identity, "blocked");
+  const blocked = useQuery({
+    queryKey: blockedKey,
+    queryFn: ({ signal }) => listBlockedUsers(signal),
+    staleTime: 30_000,
+  });
+  const blockedUsers = blocked.data ?? [];
+  const blockedState = blocked.isPending || (blocked.isFetching && !blocked.data) ? "loading" : blocked.isError ? "error" : "success";
+  const [actionError, setActionError] = useState("");
+  const blockedError = actionError || blocked.error?.message || "";
   const [unblockingId, setUnblockingId] = useState<string | null>(null);
-  const [blockedReload, setBlockedReload] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    listBlockedUsers()
-      .then((items) => {
-        if (!active) return;
-        setBlockedUsers(items);
-        setBlockedError("");
-        setBlockedState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setBlockedUsers([]);
-        setBlockedError(err instanceof Error ? err.message : "Unable to load blocked accounts.");
-        setBlockedState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [blockedReload]);
 
   async function handleUnblock(userId: string) {
     if (unblockingId) return;
     setUnblockingId(userId);
-    setBlockedError("");
+    setActionError("");
     try {
       await unblockUser(userId);
-      setBlockedUsers((prev) => prev.filter((item) => item.user.id !== userId));
+      client.setQueryData<BlockedUserItem[]>(blockedKey, (data) => data?.filter((item) => item.user.id !== userId));
       notifyMessagesUpdated();
     } catch (err) {
-      setBlockedError(err instanceof Error ? err.message : "Could not unblock user.");
+      setActionError(err instanceof Error ? err.message : "Could not unblock user.");
     } finally {
       setUnblockingId(null);
     }
@@ -232,8 +222,7 @@ export function MemberProfile({
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  setBlockedState("loading");
-                  setBlockedReload((n) => n + 1);
+                  void blocked.refetch();
                 }}
               >
                 Retry

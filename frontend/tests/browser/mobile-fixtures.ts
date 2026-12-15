@@ -2,9 +2,11 @@ import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import { categories, club, clubChat, collection, conversation, direct, draft, experiences, first, incoming, messages, notices, post, preferences, profile, publicProfile, secondTown, staffDetail, staffOverview, staffUser, start, town } from "../visual-app/data";
 
-export async function installMobileFixtures(page: Page, state: "populated" | "empty" | "error" | "loading" = "populated") {
+export async function installMobileFixtures(page: Page, state: "populated" | "empty" | "error" | "loading" = "populated", {
+  origin = "http://127.0.0.1:3132", apiOrigin = origin, delayMs = 0,
+} = {}) {
   const expiry = Math.floor(Date.now() / 1000) + 3_600;
-  const token = `fixture.${Buffer.from(JSON.stringify({ exp: expiry })).toString("base64url")}.visual`;
+  const token = `fixture.${Buffer.from(JSON.stringify({ exp: expiry, sub: "mira" })).toString("base64url")}.visual`;
   await page.route(/127\.0\.0\.1:3132\/(?:_next\/image\?|images\/)/, async (route) => {
     const url = new URL(route.request().url());
     const path = url.searchParams.get("url") ?? url.pathname;
@@ -12,18 +14,35 @@ export async function installMobileFixtures(page: Page, state: "populated" | "em
     if (asset) await route.fulfill({ path: resolve("public/images", asset + ".jpg") });
     else await route.abort();
   });
-  await page.route("http://127.0.0.1:3132/api/auth/**", async (route) => {
+  if (apiOrigin !== origin) await page.route(apiOrigin + "/images/*", async (route) => {
+    const asset = new URL(route.request().url()).pathname.match(/^\/images\/([a-z-]+\.jpg)$/)?.[1];
+    if (asset) await route.fulfill({ path: resolve("public/images", asset), headers: { "cache-control": "no-store" } });
+    else await route.abort();
+  });
+  await page.route(origin + "/api/auth/**", async (route) => {
     const authPath = new URL(route.request().url()).pathname;
     if (authPath.endsWith("/get-session")) {
       await route.fulfill({ headers: { "set-auth-jwt": token }, json: {
-        session: { id: "fixture-session", userId: "mira", token, expiresAt: new Date(expiry * 1000).toISOString() },
+        session: { id: "session-mira", userId: "mira", token, expiresAt: new Date(expiry * 1000).toISOString() },
         user: { id: "mira", name: profile.displayName, email: profile.email, emailVerified: true },
       } });
+    } else if (authPath.endsWith("/sign-out")) {
+      await page.context().clearCookies();
+      await route.fulfill({ json: { success: true } });
     } else {
       await route.fulfill({ json: { token } });
     }
   });
-  await page.route("http://127.0.0.1:3132/api/v1/**", async (route) => {
+  await page.route(apiOrigin + "/api/v1/**", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: {
+        "access-control-allow-origin": origin,
+        "access-control-allow-headers": "authorization, content-type",
+        "access-control-allow-methods": "GET, POST, PATCH, PUT, DELETE",
+      } });
+      return;
+    }
+    if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
     const url = new URL(route.request().url());
     const path = url.pathname.slice("/api/v1".length);
     const lookup: Record<string, unknown> = {

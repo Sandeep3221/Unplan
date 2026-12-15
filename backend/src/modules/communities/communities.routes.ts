@@ -27,7 +27,7 @@ export function communitiesRouter(
 ) {
   const router = Router();
   const controller = createCommunitiesController(db, storage);
-  const memberGuards = [...requireActiveMember(db, authUrl), requireOnboardedMember(db)];
+  const memberGuards = [...requireActiveMember(db, authUrl), requireOnboardedMember];
   const optionalMember = optionalActiveMember(db, authUrl);
 
   const mutationLimiter = createRateLimiter({

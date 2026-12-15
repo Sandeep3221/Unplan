@@ -18,6 +18,8 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 ## Unplan frontend conventions
 
+Keep the member shell and TanStack Query provider in their persistent App Router layouts. Use named route leaves for feature code and identity-scoped keys for member data. Reauthorize restricted resources when reopening them and clear affected state on logout and access changes.
+
 ### Design tokens and theming
 
 - Define semantic color tokens in `src/app/globals.css` (`--canvas`, `--surface`, `--surface-subtle`, `--surface-tint`, `--ink`, `--ink-secondary`, `--ink-muted`, `--border`, `--border-strong`, `--accent`, `--accent-hover`, `--accent-soft`, `--accent-ink`, `--success`, `--danger`).
@@ -55,7 +57,7 @@ Upgrade reminders emitted by this project's installed Next.js CLI during `next d
 
 - Keep Neon Auth calls in `src/components/features/auth-form.tsx` (preserving safe `?next=` return redirects via `safeReturnPath`), account API calls in `src/services/account.ts`, Experience & Participation API calls in `src/services/experiences.ts`, Communities API calls in `src/services/communities.ts`, Messaging API calls in `src/services/messaging.ts`, Notification API calls in `src/services/notifications.ts`, Trust & Safety API calls in `src/services/safety.ts`, Admin Console API calls in `src/services/admin.ts`, Realtime signal subscriptions in `src/lib/realtime/client.ts`, and optional Web Push registration in `src/lib/push/client.ts` + `public/sw.js` (never requesting browser notification permission outside explicit user action in notification settings).
 - Keep UTC-to-local date formatting centralized in `src/lib/date-time.ts` so experience and community timestamps store in UTC and render in the user's browser timezone.
-- Fetch authorized private or draft media (`fetchAuthorizedCoverBlobUrl()`, `AuthorizedMediaImage` backed by `fetchAuthorizedApiBlobUrl()`) using `authClient.token()` and `URL.createObjectURL`, revoking object URLs on unmount, rather than storing or passing bearer tokens in image URLs.
+- Fetch authorized private or draft media (`fetchAuthorizedCoverBlobUrl()`, `AuthorizedMediaImage` backed by `fetchAuthorizedApiBlobUrl()`) using the shared bearer-token manager and `URL.createObjectURL`. Keep blobs scoped to mounted views, defer offscreen requests, and revoke object URLs when the last consumer unmounts. Keep bearer tokens out of image URLs.
 - Keep illustrative landing previews explicitly labeled as previews (`ExperienceCard`), and render published experiences with `LiveExperienceCard` (`src/components/features/experience-card.tsx`) showing actual confirmed participant counts, availability, optional attendee avatars, and bookmark controls. Do not fabricate participant counts, reviews, or popularity metrics.
 - Protect private meeting points (`meetingPoint`, `latitude`, `longitude`): render them only through authenticated host/confirmed participant responses (`ExperienceParticipationPanel`, `MemberMyActivities`), never in public SSR metadata.
 - Avoid em-dashes (`—`) and en-dashes (`–`) in visible UI copy; use regular hyphens (`-`), colons, commas, or periods.

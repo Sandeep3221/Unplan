@@ -3,7 +3,10 @@
 import { Modal } from "@/components/ui/modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { memberKey, restrictedQuery, useMemberIdentity } from "@/hooks/member-queries";
+import { useRealtimeStatus } from "@/hooks/member-realtime";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Archive,
@@ -21,13 +24,10 @@ import { Button } from "@/components/ui/button";
 import { formatChatRelativeTime } from "@/lib/date-time";
 import {
   notifyMessagesUpdated,
-  subscribeMessagesUpdated,
-  subscribeRealtimeSignal,
   type SyncStatus,
 } from "@/lib/realtime/client";
 import {
   createDirectConversation,
-  getInboxRealtime,
   listConversations,
 } from "@/services/messaging";
 import type { ConversationFilter, InboxConversationItem } from "@/types/messaging";
@@ -102,15 +102,22 @@ export function MessagingInbox({
   const [filter, setFilter] = useState<ConversationFilter>("all");
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [page, setPage] = useState(1);
-
-  const [items, setItems] = useState<InboxConversationItem[]>([]);
-  const [pendingRequestCount, setPendingRequestCount] = useState(0);
-  const [hasMore, setHasMore] = useState(false);
-  const [loadState, setLoadState] = useState<LoadState>("loading");
-  const [error, setError] = useState("");
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>("connecting");
+  const identity = useMemberIdentity();
+  const syncStatus = useRealtimeStatus("inbox");
+  const inbox = useInfiniteQuery({
+    ...restrictedQuery,
+    queryKey: memberKey(identity, "inbox", filter, searchQuery),
+    queryFn: ({ pageParam, signal }) => listConversations(filter, searchQuery, pageParam, signal),
+    initialPageParam: 1,
+    getNextPageParam: (last) => last.pagination.hasMore ? last.pagination.page + 1 : undefined,
+  });
+  const items = [...new Map(inbox.data?.pages.flatMap((page) => page.items.map((item) => [item.id, item] as const))).values()];
+  const pendingRequestCount = inbox.data?.pages[0]?.pendingRequestCount ?? 0;
+  const hasMore = inbox.hasNextPage;
+  const loadingMore = inbox.isFetchingNextPage;
+  const error = inbox.error?.message ?? "";
+  const loadState: LoadState = inbox.isPending || (inbox.isFetching && !inbox.data) ? "loading" :
+    inbox.isError && !inbox.isFetchNextPageError ? "error" : "success";
 
   // New DM sheet state
   const [composeOpen, setComposeOpen] = useState(false);
@@ -119,86 +126,13 @@ export function MessagingInbox({
   const [composeBusy, setComposeBusy] = useState(false);
   const [composeError, setComposeError] = useState("");
 
-  const [reloadTick, setReloadTick] = useState(0);
-
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (searchInput.trim() !== searchQuery) {
-        setLoadState("loading");
-        setPage(1);
-        setSearchQuery(searchInput.trim());
-      }
-    }, 240);
+    const timer = window.setTimeout(() => setSearchQuery(searchInput.trim()), 240);
     return () => window.clearTimeout(timer);
-  }, [searchInput, searchQuery]);
+  }, [searchInput]);
 
-  useEffect(() => {
-    let active = true;
-    listConversations(filter, searchQuery, 1)
-      .then((res) => {
-        if (!active) return;
-        setItems(res.items);
-        setPendingRequestCount(res.pendingRequestCount);
-        setHasMore(res.pagination.hasMore);
-        setPage(1);
-        setError("");
-        setLoadState("success");
-      })
-      .catch((err) => {
-        if (!active) return;
-        setItems([]);
-        setError(err instanceof Error ? err.message : "Could not load conversations.");
-        setLoadState("error");
-      });
-    return () => {
-      active = false;
-    };
-  }, [filter, searchQuery, reloadTick]);
-
-  const refreshInbox = useCallback(async () => {
-    const res = await listConversations(filter, searchQuery, 1);
-    setItems(res.items);
-    setPendingRequestCount(res.pendingRequestCount);
-    setHasMore(res.pagination.hasMore);
-    setPage(1);
-    setError("");
-    setLoadState("success");
-  }, [filter, searchQuery]);
-
-  useEffect(() => {
-    const unsubLocal = subscribeMessagesUpdated(() => {
-      void refreshInbox().catch(() => {});
-    });
-    const unsubRt = subscribeRealtimeSignal({
-      fetchDescriptor: getInboxRealtime,
-      onSignal: refreshInbox,
-      onStatusChange: setSyncStatus,
-      fallbackIntervalMs: 12_000,
-    });
-    return () => {
-      unsubLocal();
-      unsubRt();
-    };
-  }, [refreshInbox]);
-
-  async function handleLoadMore() {
-    if (loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    try {
-      const nextPage = page + 1;
-      const res = await listConversations(filter, searchQuery, nextPage);
-      setItems((prev) => {
-        const seen = new Set(prev.map((p) => p.id));
-        return [...prev, ...res.items.filter((item) => !seen.has(item.id))];
-      });
-      setPendingRequestCount(res.pendingRequestCount);
-      setHasMore(res.pagination.hasMore);
-      setPage(nextPage);
-    } catch {
-      // Keep current list intact on pagination error
-    } finally {
-      setLoadingMore(false);
-    }
+  function handleLoadMore() {
+    if (!inbox.isFetching) void inbox.fetchNextPage({ cancelRefetch: false });
   }
 
   async function handleStartCompose(event: React.FormEvent) {
@@ -298,10 +232,7 @@ export function MessagingInbox({
                 aria-selected={active}
                 onClick={() => {
                   if (filter !== tab.id) {
-                    setLoadState("loading");
-                    setError("");
                     setFilter(tab.id);
-                    setPage(1);
                   }
                 }}
                 className={`inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 rounded-lg px-2.5 text-xs focus-visible:outline-offset-[-2px] font-semibold transition-colors ${
@@ -359,9 +290,7 @@ export function MessagingInbox({
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  setLoadState("loading");
-                  setError("");
-                  setReloadTick((n) => n + 1);
+                  void inbox.refetch();
                 }}
               >
                 <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />

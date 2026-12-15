@@ -1,5 +1,6 @@
 import { apiBaseUrl } from "@/lib/api";
-import { getBearerToken, requestJson } from "@/services/experiences";
+import { apiFetch, notifyAccountAccessLost } from "@/lib/api-client";
+import { requestJson } from "@/services/experiences";
 import type {
   BlockedUserItem,
   ConversationFilter,
@@ -27,22 +28,7 @@ async function messagingRequest<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = await getBearerToken();
-  const headers: Record<string, string> = {
-    Authorization: "Bearer " + token,
-    ...(options.headers as Record<string, string> | undefined),
-  };
-  if (options.body && !(options.body instanceof FormData)) {
-    headers["Content-Type"] = "application/json";
-  }
-
-  const response = await fetch(apiBaseUrl + path, {
-    ...options,
-    cache: "no-store",
-    credentials: "omit",
-    redirect: "error",
-    headers,
-  });
+  const response = await apiFetch(apiBaseUrl + path, options);
 
   const payload = (await response.json().catch(() => null)) as
     | { success: true; data: T }
@@ -50,6 +36,7 @@ async function messagingRequest<T>(
     | null;
 
   if (!response.ok || !payload || !payload.success) {
+    if (payload && "error" in payload) notifyAccountAccessLost(payload.error?.code);
     const message = payload && "error" in payload ? payload.error?.message : undefined;
     const code = payload && "error" in payload ? payload.error?.code : undefined;
     throw new MessagingApiError(
@@ -64,18 +51,19 @@ async function messagingRequest<T>(
 export function listConversations(
   filter: ConversationFilter = "all",
   q = "",
-  page = 1
+  page = 1,
+  signal?: AbortSignal,
 ): Promise<InboxResponse> {
   const params = new URLSearchParams();
   params.set("filter", filter);
   if (q.trim()) params.set("q", q.trim());
   params.set("page", String(page));
   params.set("limit", "25");
-  return messagingRequest<InboxResponse>(`/account/conversations?${params.toString()}`);
+  return messagingRequest<InboxResponse>(`/account/conversations?${params.toString()}`, { signal });
 }
 
-export function getUnreadCount(): Promise<UnreadCountResponse> {
-  return messagingRequest<UnreadCountResponse>("/account/conversations/unread-count");
+export function getUnreadCount(signal?: AbortSignal): Promise<UnreadCountResponse> {
+  return messagingRequest<UnreadCountResponse>("/account/conversations/unread-count", { signal });
 }
 
 export function createDirectConversation(payload: {
@@ -122,14 +110,16 @@ export function declineDirectRequest(id: string): Promise<ConversationMeta> {
 
 export function listMessages(
   id: string,
-  params: { beforeSeq?: number; afterSeq?: number; limit?: number } = {}
+  params: { beforeSeq?: number; afterSeq?: number; changedSince?: string; limit?: number } = {},
+  signal?: AbortSignal,
 ): Promise<MessagesPageResponse> {
   const query = new URLSearchParams();
   if (params.beforeSeq !== undefined) query.set("beforeSeq", String(params.beforeSeq));
   if (params.afterSeq !== undefined) query.set("afterSeq", String(params.afterSeq));
+  if (params.changedSince) query.set("changedSince", params.changedSince);
   query.set("limit", String(params.limit ?? 30));
   return messagingRequest<MessagesPageResponse>(
-    `/conversations/${encodeURIComponent(id)}/messages?${query.toString()}`
+    `/conversations/${encodeURIComponent(id)}/messages?${query.toString()}`, { signal },
   );
 }
 
@@ -170,25 +160,22 @@ export async function uploadMessageAttachment(
   id: string,
   file: File
 ): Promise<StagedAttachmentResult> {
-  const token = await getBearerToken();
   const formData = new FormData();
   formData.append("image", file);
 
-  const response = await fetch(
+  const response = await apiFetch(
     `${apiBaseUrl}/conversations/${encodeURIComponent(id)}/attachments`,
     {
       method: "POST",
-      cache: "no-store",
-      credentials: "omit",
-      headers: { Authorization: "Bearer " + token },
       body: formData,
     }
   );
   const payload = (await response.json().catch(() => null)) as
     | { success: true; data: StagedAttachmentResult }
-    | { success: false; error?: { message?: string } }
+    | { success: false; error?: { code?: string; message?: string } }
     | null;
   if (!response.ok || !payload || !payload.success) {
+    if (payload && "error" in payload) notifyAccountAccessLost(payload.error?.code);
     const message = payload && "error" in payload ? payload.error?.message : undefined;
     throw new MessagingApiError(message ?? "Attachment upload failed.", response.status);
   }
@@ -252,6 +239,6 @@ export function unblockUser(
   );
 }
 
-export function listBlockedUsers(): Promise<BlockedUserItem[]> {
-  return messagingRequest<BlockedUserItem[]>("/account/blocked-users");
+export function listBlockedUsers(signal?: AbortSignal): Promise<BlockedUserItem[]> {
+  return messagingRequest<BlockedUserItem[]>("/account/blocked-users", { signal });
 }

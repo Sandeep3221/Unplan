@@ -14,7 +14,7 @@ Every coding agent must read this file and inspect the relevant implementation a
 - Write simple, explicit TypeScript an intermediate full-stack developer can maintain independently. Use meaningful names, straightforward functions, predictable control flow and comments only for non-obvious logic.
 - Avoid unnecessary wrappers, complex generics, dependency injection frameworks and design patterns. Use direct Prisma queries and introduce layers only when they clarify responsibilities.
 - Keep validation, errors and response envelopes consistent. Preserve security, uniqueness, atomic updates and referential integrity as code evolves.
-- Next.js owns the Neon managed Better Auth interface and session handlers. Express verifies signed identities and owns application authorization. Prisma manages only application tables. Keep credentials and tokens out of browser storage, URLs and logs.
+- Next.js owns the Neon managed Better Auth interface and session handlers. Express verifies signed identities and owns application authorization. Prisma manages only application tables. Keep credentials and tokens out of browser storage, URLs and logs. The member session owns the in-memory JWT and query caches. Preserve session scoping, resource authorization and cache teardown.
 
 ## Implementation conventions
 

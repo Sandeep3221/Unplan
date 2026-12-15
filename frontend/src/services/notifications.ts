@@ -1,5 +1,6 @@
 import { apiBaseUrl } from "@/lib/api";
-import { getBearerToken } from "@/services/experiences";
+import { apiFetch, notifyAccountAccessLost } from "@/lib/api-client";
+
 import { MessagingApiError } from "@/services/messaging";
 import type { RealtimeDescriptor } from "@/types/messaging";
 import type {
@@ -11,22 +12,7 @@ import type {
 } from "@/types/notifications";
 
 async function notificationRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = await getBearerToken();
-  const headers: Record<string, string> = {
-    Authorization: "Bearer " + token,
-    ...(options.headers as Record<string, string> | undefined),
-  };
-  if (options.body && !(options.body instanceof FormData)) {
-    headers["Content-Type"] = "application/json";
-  }
-
-  const response = await fetch(apiBaseUrl + path, {
-    ...options,
-    cache: "no-store",
-    credentials: "omit",
-    redirect: "error",
-    headers,
-  });
+  const response = await apiFetch(apiBaseUrl + path, options);
 
   const payload = (await response.json().catch(() => null)) as
     | { success: true; data: T }
@@ -34,6 +20,7 @@ async function notificationRequest<T>(path: string, options: RequestInit = {}): 
     | null;
 
   if (!response.ok || !payload || !payload.success) {
+    if (payload && "error" in payload) notifyAccountAccessLost(payload.error?.code);
     const message = payload && "error" in payload ? payload.error?.message : undefined;
     const code = payload && "error" in payload ? payload.error?.code : undefined;
     throw new MessagingApiError(
@@ -50,19 +37,19 @@ export function listNotifications(params: {
   category?: NotificationCategory;
   beforeCursor?: string;
   limit?: number;
-} = {}): Promise<NotificationsPageResponse> {
+} = {}, signal?: AbortSignal): Promise<NotificationsPageResponse> {
   const query = new URLSearchParams();
   query.set("filter", params.filter ?? "all");
   if (params.category) query.set("category", params.category);
   if (params.beforeCursor) query.set("beforeCursor", params.beforeCursor);
   query.set("limit", String(params.limit ?? 20));
   return notificationRequest<NotificationsPageResponse>(
-    `/account/notifications?${query.toString()}`
+    `/account/notifications?${query.toString()}`, { signal },
   );
 }
 
-export function getUnreadNotificationCount(): Promise<UnreadNotificationsResponse> {
-  return notificationRequest<UnreadNotificationsResponse>("/account/notifications/unread-count");
+export function getUnreadNotificationCount(signal?: AbortSignal): Promise<UnreadNotificationsResponse> {
+  return notificationRequest<UnreadNotificationsResponse>("/account/notifications/unread-count", { signal });
 }
 
 export function markNotificationRead(
@@ -90,9 +77,9 @@ export function deleteNotification(
   });
 }
 
-export function getNotificationPreferences(): Promise<NotificationPreferencesResponse> {
+export function getNotificationPreferences(signal?: AbortSignal): Promise<NotificationPreferencesResponse> {
   return notificationRequest<NotificationPreferencesResponse>(
-    "/account/notification-preferences"
+    "/account/notification-preferences", { signal }
   );
 }
 
