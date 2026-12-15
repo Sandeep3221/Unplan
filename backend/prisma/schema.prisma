@@ -96,6 +96,97 @@ enum CommunityPostType {
   @@schema("public")
 }
 
+enum ConversationType {
+  DIRECT
+  EXPERIENCE
+  COMMUNITY
+
+  @@schema("public")
+}
+
+enum DirectRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+
+  @@schema("public")
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+
+  @@schema("public")
+}
+
+enum NotificationCategory {
+  EXPERIENCES
+  PARTICIPATION
+  COMMUNITIES
+  SOCIAL
+  MESSAGING
+  REMINDERS
+  ACCOUNT
+
+  @@schema("public")
+}
+
+enum NotificationType {
+  EXPERIENCE_CANCELLED
+  EXPERIENCE_UPDATED
+  EXPERIENCE_REMINDER_24H
+  EXPERIENCE_REMINDER_1H
+  PARTICIPATION_REQUESTED
+  PARTICIPATION_APPROVED
+  PARTICIPATION_REJECTED
+  PARTICIPATION_REMOVED
+  PARTICIPATION_WITHDRAWN
+  COMMUNITY_JOIN_REQUESTED
+  COMMUNITY_JOIN_APPROVED
+  COMMUNITY_JOIN_REJECTED
+  COMMUNITY_MEMBER_REMOVED
+  COMMUNITY_ROLE_CHANGED
+  COMMUNITY_ANNOUNCEMENT
+  COMMUNITY_ARCHIVED
+  POST_LIKED
+  POST_COMMENTED
+  DIRECT_MESSAGE_REQUESTED
+  DIRECT_MESSAGE_ACCEPTED
+  NEW_DIRECT_MESSAGE
+  NEW_EXPERIENCE_MESSAGE
+  NEW_COMMUNITY_MESSAGE
+  ACCOUNT_ESSENTIAL_NOTICE
+
+  @@schema("public")
+}
+
+enum NotificationOutboxStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+
+  @@schema("public")
+}
+
+enum ScheduledReminderType {
+  REMINDER_24H
+  REMINDER_1H
+
+  @@schema("public")
+}
+
+enum ScheduledReminderStatus {
+  PENDING
+  PROCESSING
+  SENT
+  CANCELLED
+  SKIPPED
+  FAILED
+
+  @@schema("public")
+}
+
 model User {
   id                 String                  @id @default(uuid()) @db.Uuid
   neonIdentityId     String                  @unique
@@ -118,6 +209,16 @@ model User {
   communityPosts     CommunityPost[]
   communityLikes     CommunityPostLike[]
   communityComments  CommunityPostComment[]
+  createdConversations Conversation[]        @relation("ConversationCreator")
+  conversationMembers  ConversationMember[]
+  sentMessages         Message[]
+  uploadedAttachments  MessageAttachment[]
+  blockedUsers         UserBlock[]           @relation("UserBlocker")
+  blockedBy            UserBlock[]           @relation("UserBlocked")
+  notifications        Notification[]        @relation("NotificationRecipient")
+  actedNotifications   Notification[]        @relation("NotificationActor")
+  notificationPrefs    NotificationPreference[]
+  pushSubscriptions    PushSubscription[]
   createdAt          DateTime                @default(now())
   updatedAt          DateTime                @updatedAt
 
@@ -202,6 +303,9 @@ model Experience {
   coverImage    ExperienceMedia?
   participants  ExperienceParticipant[]
   savedBy       SavedExperience[]
+  conversation  Conversation?
+  notifications Notification[]
+  reminders     ScheduledReminder[]
   createdAt     DateTime                @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime                @updatedAt @db.Timestamptz(3)
   publishedAt   DateTime?               @db.Timestamptz(3)
@@ -283,6 +387,8 @@ model Community {
   members          CommunityMember[]
   posts            CommunityPost[]
   experiences      Experience[]
+  conversation     Conversation?
+  notifications    Notification[]
   createdAt        DateTime            @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime            @updatedAt @db.Timestamptz(3)
 
@@ -326,6 +432,7 @@ model CommunityPost {
   media       CommunityPostMedia?
   likes       CommunityPostLike[]
   comments    CommunityPostComment[]
+  notifications Notification[]
   createdAt   DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime               @updatedAt @db.Timestamptz(3)
 
@@ -370,5 +477,206 @@ model CommunityPostComment {
 
   @@index([postId, createdAt])
   @@index([authorId])
+  @@schema("public")
+}
+
+model Conversation {
+  id                  String               @id @default(uuid()) @db.Uuid
+  type                ConversationType
+  experienceId        String?              @unique @db.Uuid
+  experience          Experience?          @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  communityId         String?              @unique @db.Uuid
+  community           Community?           @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  directPairKey       String?              @unique @db.VarChar(80)
+  directRequestStatus DirectRequestStatus?
+  createdById         String               @db.Uuid
+  createdBy           User                 @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  lastMessageSeq      Int                  @default(0)
+  lastActivityAt      DateTime             @default(now()) @db.Timestamptz(3)
+  members             ConversationMember[]
+  messages            Message[]
+  attachments         MessageAttachment[]
+  notifications       Notification[]
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@index([lastActivityAt(sort: Desc)])
+  @@index([type, lastActivityAt(sort: Desc)])
+  @@index([createdById])
+  @@schema("public")
+}
+
+model ConversationMember {
+  conversationId String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String       @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadSeq    Int          @default(0)
+  muted          Boolean      @default(false)
+  archived       Boolean      @default(false)
+  joinedAt       DateTime     @default(now()) @db.Timestamptz(3)
+  lastReadAt     DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@id([conversationId, userId])
+  @@index([userId, archived, updatedAt])
+  @@schema("public")
+}
+
+model Message {
+  id               String              @id @default(uuid()) @db.Uuid
+  conversationId   String              @db.Uuid
+  conversation     Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId         String              @db.Uuid
+  sender           User                @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  seq              Int
+  clientMutationId String              @db.VarChar(80)
+  type             MessageType         @default(TEXT)
+  content          String?             @db.VarChar(2000)
+  replyToMessageId String?             @db.Uuid
+  replyToMessage   Message?            @relation("MessageReplies", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies          Message[]           @relation("MessageReplies")
+  attachments      MessageAttachment[]
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+  editedAt         DateTime?           @db.Timestamptz(3)
+  deletedAt        DateTime?           @db.Timestamptz(3)
+
+  @@unique([conversationId, seq])
+  @@unique([conversationId, senderId, clientMutationId])
+  @@index([conversationId, seq(sort: Desc)])
+  @@index([senderId, createdAt])
+  @@index([replyToMessageId])
+  @@schema("public")
+}
+
+model MessageAttachment {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  uploaderId     String       @db.Uuid
+  uploader       User         @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  messageId      String?      @db.Uuid
+  message        Message?     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  storageKey     String       @unique
+  mimeType       String       @db.VarChar(64)
+  fileSize       Int
+  width          Int?
+  height         Int?
+  expiresAt      DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([messageId])
+  @@index([conversationId, uploaderId, messageId])
+  @@schema("public")
+}
+
+model UserBlock {
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  blocker   User     @relation("UserBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("UserBlocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+  @@schema("public")
+}
+
+model Notification {
+  id             String               @id @default(uuid()) @db.Uuid
+  recipientId    String               @db.Uuid
+  recipient      User                 @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actorId        String?              @db.Uuid
+  actor          User?                @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  category       NotificationCategory
+  type           NotificationType
+  experienceId   String?              @db.Uuid
+  experience     Experience?          @relation(fields: [experienceId], references: [id], onDelete: SetNull)
+  communityId    String?              @db.Uuid
+  community      Community?           @relation(fields: [communityId], references: [id], onDelete: SetNull)
+  postId         String?              @db.Uuid
+  post           CommunityPost?       @relation(fields: [postId], references: [id], onDelete: SetNull)
+  conversationId String?              @db.Uuid
+  conversation   Conversation?        @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  groupingKey    String?              @db.VarChar(160)
+  dedupKey       String               @unique @db.VarChar(190)
+  metadata       Json                 @default("{}")
+  readAt         DateTime?            @db.Timestamptz(3)
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@index([recipientId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([recipientId, readAt, createdAt(sort: Desc)])
+  @@index([recipientId, category, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([recipientId, groupingKey, readAt])
+  @@index([readAt, createdAt])
+  @@schema("public")
+}
+
+model NotificationPreference {
+  id           String               @id @default(uuid()) @db.Uuid
+  userId       String               @db.Uuid
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category     NotificationCategory
+  inAppEnabled Boolean              @default(true)
+  pushEnabled  Boolean              @default(true)
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, category])
+  @@schema("public")
+}
+
+model NotificationEvent {
+  id             String                   @id @default(uuid()) @db.Uuid
+  eventType      NotificationType
+  payload        Json
+  dedupKey       String                   @unique @db.VarChar(190)
+  status         NotificationOutboxStatus @default(PENDING)
+  attemptCount   Int                      @default(0)
+  nextAttemptAt  DateTime                 @default(now()) @db.Timestamptz(3)
+  leaseExpiresAt DateTime?                @db.Timestamptz(3)
+  processedAt    DateTime?                @db.Timestamptz(3)
+  lastError      String?                  @db.VarChar(300)
+  createdAt      DateTime                 @default(now()) @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt, createdAt])
+  @@index([status, leaseExpiresAt])
+  @@index([status, processedAt])
+  @@schema("public")
+}
+
+model ScheduledReminder {
+  id             String                  @id @default(uuid()) @db.Uuid
+  experienceId   String                  @db.Uuid
+  experience     Experience              @relation(fields: [experienceId], references: [id], onDelete: Cascade)
+  reminderType   ScheduledReminderType
+  scheduledFor   DateTime                @db.Timestamptz(3)
+  status         ScheduledReminderStatus @default(PENDING)
+  dedupKey       String                  @unique @db.VarChar(190)
+  leaseExpiresAt DateTime?               @db.Timestamptz(3)
+  processedAt    DateTime?               @db.Timestamptz(3)
+  createdAt      DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime                @updatedAt @db.Timestamptz(3)
+
+  @@unique([experienceId, reminderType])
+  @@index([status, scheduledFor])
+  @@index([status, leaseExpiresAt])
+  @@schema("public")
+}
+
+model PushSubscription {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint    String   @unique
+  p256dh      String
+  auth        String
+  deviceLabel String?  @db.VarChar(80)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([userId, createdAt])
   @@schema("public")
 }

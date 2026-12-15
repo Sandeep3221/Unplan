@@ -4,6 +4,11 @@ import { AppError } from "../../lib/http-error.ts";
 import { processCoverImage } from "../../lib/image.ts";
 import { buildExperienceCoverKey, type ObjectStorage } from "../../lib/storage.ts";
 import {
+  cancelExperienceReminders,
+  recordNotificationEvent,
+  syncExperienceReminders,
+} from "../notifications/notifications.events.ts";
+import {
   publishCandidate,
   type ExperienceInput,
   type ExperienceListQuery,
@@ -396,7 +401,7 @@ export async function updateExperience(
         ? makeSlug(input.title)
         : existing.slug;
 
-    return tx.experience.update({
+    const saved = await tx.experience.update({
       where: { id },
       data: {
         ...merged,
@@ -404,6 +409,34 @@ export async function updateExperience(
       },
       include: experienceInclude,
     });
+
+    if (existing.status === "PUBLISHED") {
+      const changedFields: string[] = [];
+      if (merged.title !== existing.title) changedFields.push("title");
+      if (merged.startsAt?.getTime() !== existing.startsAt?.getTime()) changedFields.push("startsAt");
+      if (merged.endsAt?.getTime() !== existing.endsAt?.getTime()) changedFields.push("endsAt");
+      if (merged.locationId !== existing.locationId) changedFields.push("location");
+      if (merged.meetingPoint !== existing.meetingPoint) changedFields.push("meetingPoint");
+      if (merged.destination !== existing.destination) changedFields.push("destination");
+
+      if (changedFields.includes("startsAt")) {
+        await syncExperienceReminders(tx, {
+          experienceId: id,
+          status: "PUBLISHED",
+          startsAt: saved.startsAt,
+        });
+      }
+
+      if (changedFields.length > 0) {
+        await recordNotificationEvent(tx, {
+          eventType: "EXPERIENCE_UPDATED",
+          payload: { actorId: hostId, experienceId: id, changedFields },
+          dedupKey: `exp-upd:${id}:${saved.updatedAt.getTime()}`,
+        });
+      }
+    }
+
+    return saved;
   });
 
   return toHostDto(updated);
@@ -469,7 +502,14 @@ export async function publishExperience(db: PrismaClient, id: string, hostId: st
     if (result.count !== 1) {
       throw new AppError(409, "LIFECYCLE_CONFLICT", "Experience status changed concurrently.");
     }
-    return tx.experience.findUniqueOrThrow({ where: { id }, include: experienceInclude });
+    const row = await tx.experience.findUniqueOrThrow({ where: { id }, include: experienceInclude });
+    await syncExperienceReminders(tx, {
+      experienceId: id,
+      status: "PUBLISHED",
+      startsAt: row.startsAt,
+      now,
+    });
+    return row;
   });
 
   return toHostDto(published, now);
@@ -497,6 +537,16 @@ export async function cancelExperience(db: PrismaClient, id: string, hostId: str
     if (result.count !== 1) {
       throw new AppError(409, "LIFECYCLE_CONFLICT", "Experience status changed concurrently.");
     }
+    await cancelExperienceReminders(tx, id);
+    await recordNotificationEvent(tx, {
+      eventType: "EXPERIENCE_CANCELLED",
+      payload: { actorId: hostId, experienceId: id },
+      dedupKey: `exp-cancel:${id}`,
+    });
+    await tx.conversation.updateMany({
+      where: { experienceId: id },
+      data: { updatedAt: new Date() },
+    });
     return tx.experience.findUniqueOrThrow({ where: { id }, include: experienceInclude });
   });
 

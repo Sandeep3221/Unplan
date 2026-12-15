@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "../../generated/prisma/client.ts";
 import type { TemporalState } from "../experiences/experiences.service.ts";
+import { recordNotificationEvent } from "../notifications/notifications.events.ts";
 import type { Identity } from "../auth/neon.ts";
 import type { ProfileChanges } from "./validation.ts";
 
@@ -31,10 +32,18 @@ export function saveProfile(db: PrismaClient, userId: string, changes: ProfileCh
   const { interestIds, ...fields } = changes;
   return db.$transaction(async tx => {
     // Updating the parent first serializes concurrent replacements of its interest list.
-    await tx.user.update({
+    const prior = await tx.user.update({
       where: { id: userId, status: "ACTIVE" },
       data: { ...fields, updatedAt: new Date(), ...(complete && { onboardingComplete: true }) },
+      select: { onboardingComplete: true },
     });
+    if (complete && prior.onboardingComplete) {
+      await recordNotificationEvent(tx, {
+        eventType: "ACCOUNT_ESSENTIAL_NOTICE",
+        payload: { recipientId: userId, noticeKey: "welcome" },
+        dedupKey: `account-welcome:${userId}`,
+      });
+    }
     if (interestIds) {
       await tx.userInterest.deleteMany({ where: { userId } });
       await tx.userInterest.createMany({ data: interestIds.map(interestId => ({ userId, interestId })) });
@@ -105,7 +114,11 @@ function formatHostedExperience(row: PublicHostedRow, now: Date) {
   };
 }
 
-export async function readPublicProfile(db: PrismaClient, usernameValue: string) {
+export async function readPublicProfile(
+  db: PrismaClient,
+  usernameValue: string,
+  viewerUserId?: string
+) {
   const user = await db.user.findUnique({
     where: { username: usernameValue },
     select: {
@@ -168,7 +181,21 @@ export async function readPublicProfile(db: PrismaClient, usernameValue: string)
     }),
   ]);
 
+  const blockRows =
+    viewerUserId && viewerUserId !== user.id
+      ? await db.userBlock.findMany({
+          where: {
+            OR: [
+              { blockerId: viewerUserId, blockedId: user.id },
+              { blockerId: user.id, blockedId: viewerUserId },
+            ],
+          },
+          select: { blockerId: true },
+        })
+      : [];
+
   return {
+    id: user.id,
     username: user.username,
     displayName: user.displayName,
     profileImageUrl: user.profileImageUrl,
@@ -192,5 +219,12 @@ export async function readPublicProfile(db: PrismaClient, usernameValue: string)
         ? `/api/v1/communities/${row.community.id}/cover`
         : null,
     })),
+    ...(viewerUserId
+      ? {
+          isSelf: viewerUserId === user.id,
+          isBlockedByMe: blockRows.some((b) => b.blockerId === viewerUserId),
+          hasBlockedMe: blockRows.some((b) => b.blockerId === user.id),
+        }
+      : {}),
   };
 }

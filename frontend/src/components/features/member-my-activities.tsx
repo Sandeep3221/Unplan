@@ -2,12 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   ArrowCounterClockwise,
   ArrowSquareOut,
   BookmarkSimple,
   CalendarBlank,
+  ChatCircleDots,
   CheckCircle,
   Compass,
   Eye,
@@ -40,6 +42,7 @@ import {
   resolveApiMediaUrl,
   unsaveExperience,
 } from "@/services/experiences";
+import { openExperienceConversation } from "@/services/messaging";
 import type {
   HostExperience,
   HostLifecycleFilter,
@@ -207,8 +210,10 @@ function PublicThumbnail({ experience }: { experience: PublicExperience }) {
 }
 
 export function MemberMyActivities() {
+  const router = useRouter();
   const [section, setSection] = useState<ActivitySection>("hosting");
   const [mountNowMs] = useState(() => Date.now());
+  const [chatOpeningId, setChatOpeningId] = useState<string | null>(null);
 
   // Hosting state
   const [hostItems, setHostItems] = useState<HostExperience[]>([]);
@@ -345,6 +350,20 @@ export function MemberMyActivities() {
     if (next === "requests") setRequestsLoadState("loading");
     if (next === "saved") setSavedLoadState("loading");
     setSection(next);
+  }
+
+  async function handleOpenGroupChat(experienceId: string) {
+    if (chatOpeningId) return;
+    setChatOpeningId(experienceId);
+    setActionError("");
+    try {
+      const conv = await openExperienceConversation(experienceId);
+      router.push(`/messages/${conv.id}`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not open group chat.");
+    } finally {
+      setChatOpeningId(null);
+    }
   }
 
   async function handlePublish(exp: HostExperience) {
@@ -709,6 +728,16 @@ export function MemberMyActivities() {
                             <Users className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
                             <span>Participants</span>
                           </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            busy={chatOpeningId === exp.id}
+                            onClick={() => void handleOpenGroupChat(exp.id)}
+                          >
+                            <ChatCircleDots className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+                            <span>Chat</span>
+                          </Button>
                           <Link
                             href={`/experiences/${exp.slug}`}
                             className={buttonClasses({ variant: "secondary", size: "sm" })}
@@ -757,6 +786,16 @@ export function MemberMyActivities() {
                           >
                             <Users className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
                             <span>Participants</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            busy={chatOpeningId === exp.id}
+                            onClick={() => void handleOpenGroupChat(exp.id)}
+                          >
+                            <ChatCircleDots className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+                            <span>Chat</span>
                           </Button>
                           <Link
                             href={`/experiences/${exp.slug}`}
@@ -892,6 +931,16 @@ export function MemberMyActivities() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        busy={chatOpeningId === exp.id}
+                        onClick={() => void handleOpenGroupChat(exp.id)}
+                      >
+                        <ChatCircleDots className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+                        <span>Group chat</span>
+                      </Button>
                       <Link
                         href={`/experiences/${exp.slug}`}
                         className={buttonClasses({ variant: "secondary", size: "sm" })}
@@ -1030,6 +1079,16 @@ export function MemberMyActivities() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        busy={chatOpeningId === exp.id}
+                        onClick={() => void handleOpenGroupChat(exp.id)}
+                      >
+                        <ChatCircleDots className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+                        <span>Group chat</span>
+                      </Button>
                       <Link
                         href={`/experiences/${exp.slug}`}
                         className={buttonClasses({ variant: "secondary", size: "sm" })}

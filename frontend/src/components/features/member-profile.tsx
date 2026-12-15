@@ -1,10 +1,21 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
-import { EnvelopeSimple, MapPin, PencilSimple, User } from "@phosphor-icons/react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import {
+  Bell,
+  EnvelopeSimple,
+  MapPin,
+  PencilSimple,
+  ShieldWarning,
+  User,
+} from "@phosphor-icons/react";
+import { Button, buttonClasses } from "@/components/ui/button";
 import { InterestIcon } from "@/lib/interests";
+import { notifyMessagesUpdated } from "@/lib/realtime/client";
+import { listBlockedUsers, unblockUser } from "@/services/messaging";
+import type { BlockedUserItem } from "@/types/messaging";
 import type { Profile } from "@/types/profile";
 
 export function MemberProfile({
@@ -15,6 +26,46 @@ export function MemberProfile({
   onEdit: () => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [blockedState, setBlockedState] = useState<"loading" | "error" | "success">("loading");
+  const [blockedError, setBlockedError] = useState("");
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUserItem[]>([]);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
+  const [blockedReload, setBlockedReload] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    listBlockedUsers()
+      .then((items) => {
+        if (!active) return;
+        setBlockedUsers(items);
+        setBlockedError("");
+        setBlockedState("success");
+      })
+      .catch((err) => {
+        if (!active) return;
+        setBlockedUsers([]);
+        setBlockedError(err instanceof Error ? err.message : "Unable to load blocked accounts.");
+        setBlockedState("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [blockedReload]);
+
+  async function handleUnblock(userId: string) {
+    if (unblockingId) return;
+    setUnblockingId(userId);
+    setBlockedError("");
+    try {
+      await unblockUser(userId);
+      setBlockedUsers((prev) => prev.filter((item) => item.user.id !== userId));
+      notifyMessagesUpdated();
+    } catch (err) {
+      setBlockedError(err instanceof Error ? err.message : "Could not unblock user.");
+    } finally {
+      setUnblockingId(null);
+    }
+  }
 
   return (
     <article className="mx-auto max-w-2xl">
@@ -101,6 +152,107 @@ export function MemberProfile({
             <EnvelopeSimple className="h-4 w-4 text-[var(--ink-muted)]" weight="regular" aria-hidden="true" />
             <span>{profile.email}</span>
           </p>
+        </section>
+
+        <section className="flex flex-wrap items-center justify-between gap-3 py-6">
+          <div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+              Notifications
+            </h2>
+            <p className="mt-1 text-sm text-[var(--ink-secondary)]">
+              Manage in-app categories and browser device push alerts.
+            </p>
+          </div>
+          <Link
+            href="/notifications/settings"
+            className={buttonClasses({ variant: "secondary", size: "sm" })}
+          >
+            <Bell className="h-4 w-4" weight="regular" aria-hidden="true" />
+            <span>Preferences</span>
+          </Link>
+        </section>
+
+        <section className="grid gap-3 py-6">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+            Blocked accounts
+          </h2>
+
+          {blockedState === "loading" && (
+            <div className="h-12 w-full animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
+          )}
+
+          {blockedState === "error" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--danger-soft)] px-3.5 py-2.5 text-xs text-[var(--danger)]">
+              <span>{blockedError}</span>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setBlockedState("loading");
+                  setBlockedReload((n) => n + 1);
+                }}
+              >
+                Retry
+              </Button>
+            </div>
+          )}
+
+          {blockedState === "success" && blockedError && (
+            <p role="alert" className="text-xs font-medium text-[var(--danger)]">
+              {blockedError}
+            </p>
+          )}
+
+          {blockedState === "success" && blockedUsers.length === 0 && (
+            <p className="text-sm text-[var(--ink-muted)]">
+              You have not blocked anyone.
+            </p>
+          )}
+
+          {blockedState === "success" && blockedUsers.length > 0 && (
+            <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4">
+              {blockedUsers.map((entry) => {
+                const name =
+                  entry.user.displayName ||
+                  (entry.user.username ? `@${entry.user.username}` : "Member");
+                return (
+                  <div
+                    key={entry.user.id}
+                    className="flex items-center justify-between gap-3 py-3"
+                  >
+                    <div className="min-w-0">
+                      {entry.user.username ? (
+                        <Link
+                          href={`/users/${entry.user.username}`}
+                          className="block truncate text-sm font-bold text-[var(--ink)] hover:text-[var(--accent)]"
+                        >
+                          {name}
+                        </Link>
+                      ) : (
+                        <p className="truncate text-sm font-bold text-[var(--ink)]">{name}</p>
+                      )}
+                      {entry.user.username && (
+                        <p className="truncate font-mono text-xs text-[var(--ink-muted)]">
+                          @{entry.user.username}
+                        </p>
+                      )}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      busy={unblockingId === entry.user.id}
+                      onClick={() => void handleUnblock(entry.user.id)}
+                    >
+                      <ShieldWarning className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+                      <span>Unblock</span>
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       </div>
     </article>

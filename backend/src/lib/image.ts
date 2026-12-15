@@ -16,6 +16,8 @@ export interface ProcessedImage {
   mimeType: string;
   fileSize: number;
   extension: string;
+  width: number;
+  height: number;
 }
 
 export async function processImage(
@@ -69,12 +71,19 @@ export async function processImage(
     });
 
     let output: Buffer;
+    let info: { width: number; height: number };
     if (format === "jpeg") {
-      output = await resized.jpeg({ quality: 86, mozjpeg: true }).toBuffer();
+      const res = await resized.jpeg({ quality: 86, mozjpeg: true }).toBuffer({ resolveWithObject: true });
+      output = res.data;
+      info = res.info;
     } else if (format === "png") {
-      output = await resized.png({ compressionLevel: 9 }).toBuffer();
+      const res = await resized.png({ compressionLevel: 9 }).toBuffer({ resolveWithObject: true });
+      output = res.data;
+      info = res.info;
     } else {
-      output = await resized.webp({ quality: 86 }).toBuffer();
+      const res = await resized.webp({ quality: 86 }).toBuffer({ resolveWithObject: true });
+      output = res.data;
+      info = res.info;
     }
 
     if (!output.byteLength || output.byteLength > MAX_COVER_BYTES) {
@@ -87,6 +96,8 @@ export async function processImage(
       mimeType: spec.mimeType,
       fileSize: output.byteLength,
       extension: spec.extension,
+      width: info.width,
+      height: info.height,
     };
   } catch (error) {
     if (error instanceof AppError) throw error;

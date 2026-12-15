@@ -6,6 +6,7 @@ import {
   experienceVisibilityFilter,
   toPublicDto,
 } from "../experiences/experiences.service.ts";
+import { recordNotificationEvent } from "../notifications/notifications.events.ts";
 import type {
   ListParticipantsQuery,
   MyParticipationsQuery,
@@ -152,6 +153,13 @@ export async function joinExperience(
         });
 
     const newConfirmedCount = isInstant ? confirmedCount + 1 : confirmedCount;
+    if (!isInstant) {
+      await recordNotificationEvent(tx, {
+        eventType: "PARTICIPATION_REQUESTED",
+        payload: { actorId: userId, experienceId },
+        dedupKey: `part-req:${record.id}:${now.getTime()}`,
+      });
+    }
     const remainingSpots =
       experience.maxCapacity !== null
         ? Math.max(0, experience.maxCapacity - newConfirmedCount)
@@ -221,6 +229,19 @@ export async function leaveExperience(
       where: { id: existing.id },
       data: { status: "WITHDRAWN", decidedAt: now },
     });
+
+    await tx.conversation.updateMany({
+      where: { experienceId },
+      data: { updatedAt: now },
+    });
+
+    if (existing.status === "CONFIRMED") {
+      await recordNotificationEvent(tx, {
+        eventType: "PARTICIPATION_WITHDRAWN",
+        payload: { actorId: userId, experienceId },
+        dedupKey: `part-left:${existing.id}:${now.getTime()}`,
+      });
+    }
 
     const confirmedCount = await tx.experienceParticipant.count({
       where: { experienceId, status: "CONFIRMED" },
@@ -456,6 +477,17 @@ export async function approveParticipant(
       throw new AppError(409, "LIFECYCLE_CONFLICT", "Participation status changed concurrently.");
     }
 
+    await tx.conversation.updateMany({
+      where: { experienceId },
+      data: { updatedAt: now },
+    });
+
+    await recordNotificationEvent(tx, {
+      eventType: "PARTICIPATION_APPROVED",
+      payload: { actorId: hostId, recipientId: participant.userId, experienceId },
+      dedupKey: `part-app:${participantId}:${now.getTime()}`,
+    });
+
     const updated = await tx.experienceParticipant.findUniqueOrThrow({
       where: { id: participantId },
     });
@@ -505,6 +537,17 @@ export async function rejectParticipant(
     if (result.count !== 1) {
       throw new AppError(409, "LIFECYCLE_CONFLICT", "Participation status changed concurrently.");
     }
+
+    await recordNotificationEvent(tx, {
+      eventType: "PARTICIPATION_REJECTED",
+      payload: { actorId: hostId, recipientId: participant.userId, experienceId },
+      dedupKey: `part-rej:${participantId}:${now.getTime()}`,
+    });
+
+    await tx.conversation.updateMany({
+      where: { experienceId },
+      data: { updatedAt: now },
+    });
 
     const updated = await tx.experienceParticipant.findUniqueOrThrow({
       where: { id: participantId },
@@ -565,6 +608,17 @@ export async function removeParticipant(
     if (result.count !== 1) {
       throw new AppError(409, "LIFECYCLE_CONFLICT", "Participation status changed concurrently.");
     }
+
+    await tx.conversation.updateMany({
+      where: { experienceId },
+      data: { updatedAt: now },
+    });
+
+    await recordNotificationEvent(tx, {
+      eventType: "PARTICIPATION_REMOVED",
+      payload: { actorId: hostId, recipientId: participant.userId, experienceId },
+      dedupKey: `part-rem:${participantId}:${now.getTime()}`,
+    });
 
     const updated = await tx.experienceParticipant.findUniqueOrThrow({
       where: { id: participantId },

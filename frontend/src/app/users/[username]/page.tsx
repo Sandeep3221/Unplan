@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, CalendarBlank, MapPin, User, UsersThree } from "@phosphor-icons/react/ssr";
 import { LiveExperienceCard } from "@/components/features/experience-card";
+import { PublicProfileActions } from "@/components/features/public-profile-actions";
 import { PublicNav } from "@/components/features/landing/public-nav";
 import { Brand } from "@/components/layout/brand";
 import { apiBaseUrl } from "@/lib/api";
@@ -97,24 +98,28 @@ export default async function PublicUserProfilePage({
           </div>
 
           <div className="min-w-0 flex-1 space-y-3">
-            <div>
-              <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
-                {displayName}
-              </h1>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ink-muted)]">
-                <span>@{profile.username}</span>
-                {profile.location && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
-                      <MapPin className="h-4 w-4 shrink-0" weight="regular" aria-hidden="true" />
-                      <span>
-                        {profile.location.name}, {profile.location.state}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h1 className="text-2xl font-extrabold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+                  {displayName}
+                </h1>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[var(--ink-muted)]">
+                  <span>@{profile.username}</span>
+                  {profile.location && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 text-[var(--ink-secondary)]">
+                        <MapPin className="h-4 w-4 shrink-0" weight="regular" aria-hidden="true" />
+                        <span>
+                          {profile.location.name}, {profile.location.state}
+                        </span>
                       </span>
-                    </span>
-                  </>
-                )}
+                    </>
+                  )}
+                </div>
               </div>
+
+              <PublicProfileActions username={profile.username} />
             </div>
 
             {profile.bio && (

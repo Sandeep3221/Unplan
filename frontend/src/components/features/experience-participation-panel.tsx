@@ -7,6 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   BookmarkSimple,
   CalendarBlank,
+  ChatCircleDots,
   CheckCircle,
   LockOpen,
   LockSimple,
@@ -29,6 +30,7 @@ import {
   tryGetBearerToken,
   unsaveExperience,
 } from "@/services/experiences";
+import { openExperienceConversation } from "@/services/messaging";
 import type {
   ParticipationRecord,
   PrivateMeetingDetails,
@@ -61,6 +63,7 @@ export function ExperienceParticipationPanel({
   const [sheetMode, setSheetMode] = useState<SheetMode>(null);
   const [requestMessage, setRequestMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [chatBusy, setChatBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [actionNotice, setActionNotice] = useState("");
@@ -204,6 +207,20 @@ export function ExperienceParticipationPanel({
     }
   }
 
+  async function handleOpenGroupChat() {
+    if (chatBusy) return;
+    setChatBusy(true);
+    setActionError("");
+    try {
+      const conv = await openExperienceConversation(experience.id);
+      router.push(`/messages/${conv.id}`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not open group chat.");
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
   function renderPrimaryControl(compact = false) {
     const size = compact ? "sm" : "md";
     const widthClass = compact ? "" : "w-full";
@@ -218,13 +235,26 @@ export function ExperienceParticipationPanel({
 
     if (isHost) {
       return (
-        <Link
-          href="/home/activities"
-          className={buttonClasses({ variant: "secondary", size, className: widthClass })}
-        >
-          <SlidersHorizontal className="h-4 w-4" weight="regular" aria-hidden="true" />
-          <span>{compact ? "Manage" : "Manage in My Activities"}</span>
-        </Link>
+        <div className={compact ? "flex items-center gap-2" : "grid gap-2.5"}>
+          <Button
+            type="button"
+            variant="primary"
+            size={size}
+            busy={chatBusy}
+            className={widthClass}
+            onClick={handleOpenGroupChat}
+          >
+            <ChatCircleDots className="h-4 w-4" weight="regular" aria-hidden="true" />
+            <span>{compact ? "Chat" : "Open group chat"}</span>
+          </Button>
+          <Link
+            href="/home/my-activities"
+            className={buttonClasses({ variant: "secondary", size, className: widthClass })}
+          >
+            <SlidersHorizontal className="h-4 w-4" weight="regular" aria-hidden="true" />
+            <span>{compact ? "Manage" : "Manage in My Activities"}</span>
+          </Link>
+        </div>
       );
     }
 
@@ -245,6 +275,17 @@ export function ExperienceParticipationPanel({
               <span>You are going</span>
             </div>
           )}
+          <Button
+            type="button"
+            variant="primary"
+            size={size}
+            busy={chatBusy}
+            className={widthClass}
+            onClick={handleOpenGroupChat}
+          >
+            <ChatCircleDots className="h-4 w-4" weight="regular" aria-hidden="true" />
+            <span>{compact ? "Chat" : "Open group chat"}</span>
+          </Button>
           {!hasStarted && (
             <Button
               type="button"
@@ -253,7 +294,7 @@ export function ExperienceParticipationPanel({
               className={widthClass}
               onClick={() => setSheetMode("leave")}
             >
-              {compact ? "Going · Leave" : "Leave experience"}
+              {compact ? "Leave" : "Leave experience"}
             </Button>
           )}
           {hasStarted && compact && (

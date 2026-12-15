@@ -6,6 +6,7 @@ import type {
 import { AppError } from "../../lib/http-error.ts";
 import { processCoverImage } from "../../lib/image.ts";
 import { buildCommunityPostMediaKey, type ObjectStorage } from "../../lib/storage.ts";
+import { recordNotificationEvent } from "../notifications/notifications.events.ts";
 import type {
   CommentsListQuery,
   CreateCommentInput,
@@ -212,15 +213,25 @@ export async function createCommunityPost(
     );
   }
 
-  const created = await db.communityPost.create({
-    data: {
-      communityId,
-      authorId,
-      content: input.content,
-      type: input.type,
-      isPinned: input.isPinned,
-    },
-    include: postInclude,
+  const created = await db.$transaction(async (tx) => {
+    const post = await tx.communityPost.create({
+      data: {
+        communityId,
+        authorId,
+        content: input.content,
+        type: input.type,
+        isPinned: input.isPinned,
+      },
+      include: postInclude,
+    });
+    if (input.type === "ANNOUNCEMENT") {
+      await recordNotificationEvent(tx, {
+        eventType: "COMMUNITY_ANNOUNCEMENT",
+        payload: { actorId: authorId, communityId, postId: post.id },
+        dedupKey: `club-ann:${post.id}`,
+      });
+    }
+    return post;
   });
 
   return formatPostDto(created, community.ownerId, false, {
@@ -266,14 +277,24 @@ export async function updateCommunityPost(
     );
   }
 
-  const updated = await db.communityPost.update({
-    where: { id: postId },
-    data: {
-      ...(input.content !== undefined ? { content: input.content } : {}),
-      ...(input.type !== undefined ? { type: input.type } : {}),
-      ...(input.isPinned !== undefined ? { isPinned: input.isPinned } : {}),
-    },
-    include: postInclude,
+  const updated = await db.$transaction(async (tx) => {
+    const row = await tx.communityPost.update({
+      where: { id: postId },
+      data: {
+        ...(input.content !== undefined ? { content: input.content } : {}),
+        ...(input.type !== undefined ? { type: input.type } : {}),
+        ...(input.isPinned !== undefined ? { isPinned: input.isPinned } : {}),
+      },
+      include: postInclude,
+    });
+    if (existing.type !== "ANNOUNCEMENT" && row.type === "ANNOUNCEMENT") {
+      await recordNotificationEvent(tx, {
+        eventType: "COMMUNITY_ANNOUNCEMENT",
+        payload: { actorId, communityId, postId: row.id },
+        dedupKey: `club-ann:${row.id}`,
+      });
+    }
+    return row;
   });
 
   const [liked, authorMember] = await Promise.all([
@@ -474,19 +495,29 @@ export async function likeCommunityPost(
 
   const post = await db.communityPost.findUnique({
     where: { id: postId },
-    select: { id: true, communityId: true },
+    select: { id: true, communityId: true, authorId: true },
   });
   if (!post || post.communityId !== communityId) {
     throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
   }
 
-  await db.communityPostLike.upsert({
-    where: { postId_userId: { postId, userId } },
-    create: { postId, userId },
-    update: {},
+  const hourBucket = Math.floor(Date.now() / 3_600_000);
+  const likeCount = await db.$transaction(async (tx) => {
+    await tx.communityPostLike.upsert({
+      where: { postId_userId: { postId, userId } },
+      create: { postId, userId },
+      update: {},
+    });
+    if (post.authorId !== userId) {
+      await recordNotificationEvent(tx, {
+        eventType: "POST_LIKED",
+        payload: { actorId: userId, communityId, postId },
+        dedupKey: `like:${postId}:${userId}:${hourBucket}`,
+      });
+    }
+    return tx.communityPostLike.count({ where: { postId } });
   });
 
-  const likeCount = await db.communityPostLike.count({ where: { postId } });
   return { postId, likedByMe: true, likeCount };
 }
 
@@ -600,29 +631,39 @@ export async function createPostComment(
 
   const post = await db.communityPost.findUnique({
     where: { id: postId },
-    select: { id: true, communityId: true },
+    select: { id: true, communityId: true, authorId: true },
   });
   if (!post || post.communityId !== communityId) {
     throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
   }
 
-  const created = await db.communityPostComment.create({
-    data: {
-      postId,
-      authorId,
-      content: input.content,
-    },
-    select: {
-      id: true,
-      postId: true,
-      authorId: true,
-      content: true,
-      createdAt: true,
-      updatedAt: true,
-      author: {
-        select: { username: true, displayName: true, profileImageUrl: true },
+  const created = await db.$transaction(async (tx) => {
+    const comment = await tx.communityPostComment.create({
+      data: {
+        postId,
+        authorId,
+        content: input.content,
       },
-    },
+      select: {
+        id: true,
+        postId: true,
+        authorId: true,
+        content: true,
+        createdAt: true,
+        updatedAt: true,
+        author: {
+          select: { username: true, displayName: true, profileImageUrl: true },
+        },
+      },
+    });
+    if (post.authorId !== authorId) {
+      await recordNotificationEvent(tx, {
+        eventType: "POST_COMMENTED",
+        payload: { actorId: authorId, communityId, postId },
+        dedupKey: `comment:${comment.id}`,
+      });
+    }
+    return comment;
   });
 
   return {

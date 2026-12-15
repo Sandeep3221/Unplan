@@ -13,7 +13,7 @@ Unplan helps people discover, host, and join real-world activities such as bike 
 
 Copy `.env.example` in each app (`backend/.env` and `frontend/.env.local`). Never commit secrets.
 
-- **Backend (`backend/.env`):** Set `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `CORS_ORIGINS`, and Neon Object Storage variables (`AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `STORAGE_BUCKET=uploads`). Storage variables are optional if running without image uploads.
+- **Backend (`backend/.env`):** Set `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `CORS_ORIGINS`, and optional services: Neon Object Storage (`AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `STORAGE_BUCKET=uploads`), Neon Realtime (`NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`), Web Push VAPID (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`), and notification worker tuning (`NOTIFICATION_WORKER_ENABLED`, `NOTIFICATION_POLL_INTERVAL_MS`, `REMINDER_POLL_INTERVAL_MS`, `NOTIFICATION_RETENTION_DAYS`).
 - **Frontend (`frontend/.env.local`):** Set `NEXT_PUBLIC_API_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`, and `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED`.
 
 See [Security and Neon setup](docs/SECURITY.md) for detailed configuration steps.

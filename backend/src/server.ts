@@ -1,20 +1,29 @@
 import { createServer } from "node:http";
 import { pino } from "pino";
 import { createApp } from "./app.ts";
-import { readEnv, readStorageConfig } from "./config/env.ts";
+import { readEnv, readPushConfig, readRealtimeConfig, readStorageConfig } from "./config/env.ts";
 import { createPrismaClient } from "./lib/prisma.ts";
+import { createNeonRealtimeService } from "./lib/realtime.ts";
 import { createNeonStorage } from "./lib/storage.ts";
+import { createWebPushService } from "./modules/notifications/notifications.push.ts";
+import { startNotificationWorker } from "./modules/notifications/notifications.worker.ts";
 
 const env = readEnv();
 const logger = pino({ level: env.LOG_LEVEL });
 const prisma = env.DATABASE_URL ? createPrismaClient(env.DATABASE_URL) : undefined;
 const storageConfig = readStorageConfig(env);
 const storage = storageConfig ? createNeonStorage(storageConfig) : undefined;
+const realtimeConfig = readRealtimeConfig(env);
+const realtime = realtimeConfig ? createNeonRealtimeService(realtimeConfig) : undefined;
+const pushConfig = readPushConfig(env);
+const pushService = createWebPushService(pushConfig);
 
 const app = createApp({
   db: prisma,
   authUrl: env.NEON_AUTH_BASE_URL,
   storage,
+  realtime,
+  pushService,
   corsOrigins: env.CORS_ORIGINS,
   logger,
   checkDatabase: async () => {
@@ -23,6 +32,21 @@ const app = createApp({
     return true;
   },
 });
+
+const workerEnabled =
+  Boolean(prisma) &&
+  (env.NOTIFICATION_WORKER_ENABLED ?? env.NODE_ENV !== "test");
+const notificationWorker =
+  workerEnabled && prisma
+    ? startNotificationWorker({
+        db: prisma,
+        pushService,
+        logger,
+        outboxIntervalMs: env.NOTIFICATION_POLL_INTERVAL_MS,
+        reminderIntervalMs: env.REMINDER_POLL_INTERVAL_MS,
+        retentionDays: env.NOTIFICATION_RETENTION_DAYS,
+      })
+    : undefined;
 
 const server = createServer(app);
 let shuttingDown = false;
@@ -40,6 +64,7 @@ function shutdown(signal: NodeJS.Signals) {
 
   server.close(async (error) => {
     try {
+      await notificationWorker?.stop();
       await prisma?.$disconnect();
       if (error) {
         logger.error("HTTP server failed to close cleanly");
@@ -60,7 +85,17 @@ server.on("error", (error: NodeJS.ErrnoException) => {
 });
 
 server.listen(env.PORT, env.HOST, () => {
-  logger.info({ host: env.HOST, port: env.PORT, storageEnabled: Boolean(storage) }, "API listening");
+  logger.info(
+    {
+      host: env.HOST,
+      port: env.PORT,
+      storageEnabled: Boolean(storage),
+      realtimeEnabled: Boolean(realtime),
+      pushEnabled: pushService.isConfigured,
+      notificationWorkerEnabled: Boolean(notificationWorker),
+    },
+    "API listening"
+  );
 });
 
 process.on("SIGINT", () => shutdown("SIGINT"));

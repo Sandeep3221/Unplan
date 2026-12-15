@@ -196,6 +196,7 @@ export interface PublicUserCommunityItem {
 }
 
 export interface PublicUserProfile {
+  id?: string;
   username: string;
   displayName: string | null;
   profileImageUrl: string | null;
@@ -204,4 +205,7 @@ export interface PublicUserProfile {
   interests: { id: string; name: string; slug: string }[];
   hostedExperiences: PublicExperience[];
   publicCommunities?: PublicUserCommunityItem[];
+  isSelf?: boolean;
+  isBlockedByMe?: boolean;
+  hasBlockedMe?: boolean;
 }

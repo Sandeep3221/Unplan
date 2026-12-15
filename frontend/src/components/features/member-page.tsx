@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowCounterClockwise, WarningCircle } from "@phosphor-icons/react";
 import { authClient } from "@/lib/auth/client";
+import { closeRealtimeClient } from "@/lib/realtime/client";
 import { account } from "@/services/account";
 import { buttonClasses } from "@/components/ui/button";
 import { MemberShell } from "@/components/features/member-shell";
@@ -15,6 +16,9 @@ import { CommunityCreateForm } from "@/components/features/community-create-form
 import { HostWizard } from "@/components/features/host-wizard";
 import { MemberMyActivities } from "@/components/features/member-my-activities";
 import { MemberProfile } from "@/components/features/member-profile";
+import { MessagingWorkspace } from "@/components/features/messaging-workspace";
+import { NotificationPreferencesView } from "@/components/features/notification-preferences";
+import { NotificationsCentre } from "@/components/features/notifications-centre";
 import { OnboardingFlow } from "@/components/features/onboarding-flow";
 import { ProfileEditor } from "@/components/features/profile-editor";
 import type { Profile } from "@/types/profile";
@@ -46,10 +50,12 @@ export function MemberPage({
   section,
   editId,
   communityId,
+  conversationId,
 }: {
   section: string;
   editId?: string;
   communityId?: string;
+  conversationId?: string;
 }) {
   const router = useRouter();
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -84,6 +90,7 @@ export function MemberPage({
   async function logout() {
     setSigningOut(true);
     try {
+      closeRealtimeClient();
       const result = await authClient.signOut();
       if (result.error) throw Error();
       location.replace("/");
@@ -169,6 +176,14 @@ export function MemberPage({
           />
         ) : section === "my-activities" ? (
           <MemberMyActivities />
+        ) : section === "messages" ? (
+          <MessagingWorkspace profile={profile} />
+        ) : section === "messages-thread" ? (
+          <MessagingWorkspace profile={profile} conversationId={conversationId} />
+        ) : section === "notifications" ? (
+          <NotificationsCentre />
+        ) : section === "notifications-settings" ? (
+          <NotificationPreferencesView />
         ) : null)}
     </MemberShell>
   );

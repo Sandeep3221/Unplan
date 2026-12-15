@@ -38,6 +38,14 @@ export function buildCommunityPostMediaKey(
   return `communities/${communityId}/posts/${postId}-${randomUUID()}.${extension}`;
 }
 
+export function buildMessageAttachmentKey(
+  conversationId: string,
+  attachmentId: string,
+  extension: string
+): string {
+  return `messages/${conversationId}/${attachmentId}-${randomUUID()}.${extension}`;
+}
+
 function isNotFoundError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const named = "name" in error ? String(error.name) : "";

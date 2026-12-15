@@ -88,3 +88,45 @@ All endpoints below require `Authorization: Bearer <Neon JWT>`, verified email, 
 | `PUT/GET /api/v1/communities/:id/posts/:postId/media` | Post author photo upload (<= 5 MB, stripped metadata) and privacy-enforced retrieval (`403` for non-members on `PRIVATE` clubs). |
 | `POST/DELETE /api/v1/communities/:id/posts/:postId/like` | Idempotent `ACTIVE` member like toggle using `[postId, userId]` composite PK. |
 | `GET/POST/DELETE /api/v1/communities/:id/posts/:postId/comments` | Paginated plain-text comments (max 500 chars) with author/moderator deletion rules. |
+
+## Realtime & Messaging Engine
+
+All messaging, blocking, and realtime endpoints require `Authorization: Bearer <Neon JWT>`, verified email, active account, completed onboarding (`403 ONBOARDING_REQUIRED`), and `Cache-Control: private, no-store`.
+
+| Endpoint | Request and result |
+| --- | --- |
+| `GET /api/v1/account/conversations` | List accessible conversations for the caller (`filter=all \| direct \| experiences \| communities \| requests \| archived`, `q`, `page`, `limit`). Excludes blocked direct pairs and revoked memberships; returns `unreadCount`, `latestMessage`, and `pendingRequestCount`. |
+| `GET /api/v1/account/conversations/unread-count` | Return `{ unreadConversations, unreadMessages, pendingRequests }` excluding archived and declined conversations. |
+| `GET /api/v1/account/realtime/inbox` | Return Neon Realtime descriptor (`{ enabled, url, sealedQuery }`) for the caller's inbox signal (`enabled: false` when Realtime is unconfigured). |
+| `POST /api/v1/conversations/direct` | Create or open a `DIRECT` conversation by `recipientUsername` or `recipientId` with optional `initialMessage` (max 500 chars). Rejects self-DM (`400`), blocks (`403 USER_BLOCKED`), and re-requests after decline (`403 REQUEST_DECLINED`). |
+| `POST /api/v1/experiences/:id/conversation` | Ensure and open the `EXPERIENCE` group chat (host or `CONFIRMED` participants only, plus `ACTIVE` club membership for `PRIVATE` clubs). |
+| `POST /api/v1/communities/:id/conversation` | Ensure and open the `COMMUNITY` chat room (`ACTIVE` club members only). |
+| `GET /api/v1/conversations/:id` | Read authorized conversation metadata (`canWrite`, `readOnlyReason`, `myLastReadSeq`, `otherMemberLastReadSeq` for DMs, `muted`, `archived`). |
+| `POST /api/v1/conversations/:id/accept\|decline` | Recipient-only decision on a `PENDING` direct message request. |
+| `GET /api/v1/conversations/:id/messages` | Cursor-paginated messages (`beforeSeq`, `afterSeq`, `limit` 1-50) ordered chronologically, including attachment metadata and reply previews. |
+| `POST /api/v1/conversations/:id/messages` | Idempotent message send (`clientMutationId`, optional `content`, `replyToMessageId` within same conversation, up to 4 staged `attachmentIds`). Returns `201` on create or `200` on idempotent retry. |
+| `PATCH /api/v1/conversations/:id/messages/:messageId` | Sender-only edit within 15 minutes of creation (blocked on deleted/read-only threads). |
+| `DELETE /api/v1/conversations/:id/messages/:messageId` | Sender-only soft-delete tombstone (`deletedAt` set, content cleared, attachments deleted from storage). |
+| `POST /api/v1/conversations/:id/attachments` | Stage an image attachment (`multipart/form-data` field `image`, <= 5 MB, sanitized via `sharp`) in Neon Object Storage (`201`). |
+| `GET /api/v1/messages/:messageId/attachments/:attachmentId` | Authorized attachment byte retrieval (`403` for non-members/blocked/revoked users, `404` if soft-deleted). |
+| `POST /api/v1/conversations/:id/read` | Monotonically advance `lastReadSeq` up to `lastMessageSeq`. |
+| `PATCH /api/v1/conversations/:id/preferences` | Update caller's `muted` and/or `archived` preferences. |
+| `GET /api/v1/conversations/:id/realtime` | Return authorized Neon Realtime descriptor for the conversation signal (`403` if access was revoked or blocked). |
+| `POST/DELETE /api/v1/users/:id/block` & `GET /api/v1/account/blocked-users` | Block/unblock another member by ID or username and list blocked accounts. |
+
+## Unified Notifications & Web Push
+
+All notification, preference, realtime, and push-subscription endpoints require `Authorization: Bearer <Neon JWT>`, verified email, active account, completed onboarding (`403 ONBOARDING_REQUIRED`), and `Cache-Control: private, no-store`.
+
+| Endpoint | Request and result |
+| --- | --- |
+| `GET /api/v1/account/notifications` | Cursor-paginated notifications (`filter=all \| unread`, optional `category`, `beforeCursor`, `limit` 1-30) with batched live access verification and privacy masking for revoked private resources or blocked actors. |
+| `GET /api/v1/account/notifications/unread-count` | Return `{ unreadCount }` for unread in-app notifications. |
+| `PATCH /api/v1/account/notifications/:id/read` | Recipient-only idempotent mark-as-read (`404` if not owned by caller). |
+| `PATCH /api/v1/account/notifications/read-all` | Mark all unread notifications at or before server-validated `before` cutoff as read (never marks concurrent newer arrivals). |
+| `DELETE /api/v1/account/notifications/:id` | Recipient-only delete (`404` if not owned by caller). |
+| `GET /api/v1/account/notification-preferences` | Return `{ pushConfigured, vapidPublicKey, categories, subscriptions }` (non-secret device labels/IDs only; defaults all categories to enabled). |
+| `PATCH /api/v1/account/notification-preferences` | Update `inAppEnabled` and `pushEnabled` per category (`ACCOUNT` essential notifications remain enabled in-app). |
+| `GET /api/v1/account/realtime/notifications` | Return Neon Realtime descriptor for the caller's notification signal (`enabled: false` when Realtime is unconfigured). |
+| `POST /api/v1/account/push-subscriptions` | Register or update a browser Web Push subscription (`endpoint`, `keys.p256dh`, `keys.auth`, optional `deviceLabel`), enforcing HTTPS allowlisted push-service hostnames to prevent SSRF (`201`). |
+| `DELETE /api/v1/account/push-subscriptions/:id` | Recipient-only removal of a registered device push subscription. |

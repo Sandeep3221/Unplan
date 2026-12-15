@@ -12,6 +12,7 @@ import {
   buildCommunityCoverKey,
   type ObjectStorage,
 } from "../../lib/storage.ts";
+import { recordNotificationEvent } from "../notifications/notifications.events.ts";
 import type {
   CommunityListQuery,
   CreateCommunityInput,
@@ -239,11 +240,21 @@ export async function archiveCommunity(
       throw new AppError(409, "ALREADY_ARCHIVED", "This community is already archived.");
     }
 
-    return tx.community.update({
+    const archived = await tx.community.update({
       where: { id: communityId },
       data: { status: "ARCHIVED" },
       include: communityInclude,
     });
+    await recordNotificationEvent(tx, {
+      eventType: "COMMUNITY_ARCHIVED",
+      payload: { actorId, communityId },
+      dedupKey: `club-arch:${communityId}`,
+    });
+    await tx.conversation.updateMany({
+      where: { communityId },
+      data: { updatedAt: new Date() },
+    });
+    return archived;
   });
 
   return toCommunityDetailDto(updated, {
@@ -502,6 +513,14 @@ export async function joinCommunity(
       include: communityInclude,
     });
 
+    if (nextStatus === "PENDING") {
+      await recordNotificationEvent(tx, {
+        eventType: "COMMUNITY_JOIN_REQUESTED",
+        payload: { actorId: userId, communityId },
+        dedupKey: `club-req:${record.id}:${now.getTime()}`,
+      });
+    }
+
     return {
       membership: {
         id: record.id,
@@ -547,13 +566,21 @@ export async function leaveCommunity(db: PrismaClient, communityId: string, user
       );
     }
 
+    const now = new Date();
     const updated = await tx.communityMember.update({
       where: { id: existing.id },
       data: {
         status: "LEFT",
         role: "MEMBER",
-        decidedAt: new Date(),
+        decidedAt: now,
       },
+    });
+
+    await tx.conversation.updateMany({
+      where: {
+        OR: [{ communityId }, { experience: { communityId } }],
+      },
+      data: { updatedAt: now },
     });
 
     return {
@@ -726,6 +753,19 @@ export async function decideMembershipRequest(
       throw new AppError(409, "LIFECYCLE_CONFLICT", "Membership status changed concurrently.");
     }
 
+    await tx.conversation.updateMany({
+      where: {
+        OR: [{ communityId }, { experience: { communityId } }],
+      },
+      data: { updatedAt: new Date() },
+    });
+
+    await recordNotificationEvent(tx, {
+      eventType: decision === "APPROVE" ? "COMMUNITY_JOIN_APPROVED" : "COMMUNITY_JOIN_REJECTED",
+      payload: { actorId, recipientId: target.userId, communityId },
+      dedupKey: `club-dec:${memberId}:${now.getTime()}`,
+    });
+
     const updated = await tx.communityMember.findUniqueOrThrow({ where: { id: memberId } });
     return {
       id: updated.id,
@@ -763,13 +803,27 @@ export async function removeCommunityMember(
       );
     }
 
+    const now = new Date();
     const result = await tx.communityMember.updateMany({
       where: { id: memberId, communityId, status: "ACTIVE" },
-      data: { status: "REMOVED", role: "MEMBER", decidedAt: new Date() },
+      data: { status: "REMOVED", role: "MEMBER", decidedAt: now },
     });
     if (result.count !== 1) {
       throw new AppError(409, "LIFECYCLE_CONFLICT", "Membership status changed concurrently.");
     }
+
+    await tx.conversation.updateMany({
+      where: {
+        OR: [{ communityId }, { experience: { communityId } }],
+      },
+      data: { updatedAt: now },
+    });
+
+    await recordNotificationEvent(tx, {
+      eventType: "COMMUNITY_MEMBER_REMOVED",
+      payload: { actorId, recipientId: target.userId, communityId },
+      dedupKey: `club-rem:${memberId}:${now.getTime()}`,
+    });
 
     return { id: target.id, status: "REMOVED" as const };
   });
@@ -810,6 +864,19 @@ export async function updateCommunityMemberRole(
       where: { id: memberId },
       data: { role: input.role },
     });
+
+    if (updated.role !== target.role) {
+      await recordNotificationEvent(tx, {
+        eventType: "COMMUNITY_ROLE_CHANGED",
+        payload: {
+          actorId,
+          recipientId: target.userId,
+          communityId,
+          newRole: input.role,
+        },
+        dedupKey: `club-role:${memberId}:${input.role}:${Date.now()}`,
+      });
+    }
 
     return {
       id: updated.id,

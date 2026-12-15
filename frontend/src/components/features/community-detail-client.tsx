@@ -2,12 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Archive,
   ArrowLeft,
   CalendarBlank,
+  ChatCircleDots,
   Check,
   Crown,
   Globe,
@@ -51,6 +53,7 @@ import {
   tryGetBearerToken,
   unsaveExperience,
 } from "@/services/experiences";
+import { openCommunityConversation } from "@/services/messaging";
 import type {
   CommunityDetail,
   CommunityMemberItem,
@@ -69,8 +72,10 @@ export function CommunityDetailClient({
   initialCommunity: CommunityDetail;
 }) {
   const reduce = useReducedMotion();
+  const router = useRouter();
 
   const [community, setCommunity] = useState<CommunityDetail>(initialCommunity);
+  const [chatBusy, setChatBusy] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [authResolved, setAuthResolved] = useState(false);
   const [tab, setTab] = useState<TabId>("feed");
@@ -347,16 +352,44 @@ export function CommunityDetailClient({
     }
   }
 
+  async function handleOpenClubChat() {
+    if (chatBusy) return;
+    setChatBusy(true);
+    setActionError("");
+    try {
+      const conv = await openCommunityConversation(community.id);
+      router.push(`/messages/${conv.id}`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not open club chat.");
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
   function renderJoinControl() {
     if (!authResolved) {
       return <div className="h-10 w-32 animate-pulse rounded-full bg-[var(--surface-subtle)]" />;
     }
     if (isArchived) {
       return (
-        <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[var(--surface-subtle)] px-4 text-xs font-semibold text-[var(--ink-muted)]">
-          <Archive className="h-4 w-4" weight="regular" aria-hidden="true" />
-          <span>Archived</span>
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {community.myMembershipStatus === "ACTIVE" && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              busy={chatBusy}
+              onClick={handleOpenClubChat}
+            >
+              <ChatCircleDots className="h-4 w-4" weight="regular" aria-hidden="true" />
+              <span>Club chat</span>
+            </Button>
+          )}
+          <span className="inline-flex h-10 items-center gap-1.5 rounded-full bg-[var(--surface-subtle)] px-4 text-xs font-semibold text-[var(--ink-muted)]">
+            <Archive className="h-4 w-4" weight="regular" aria-hidden="true" />
+            <span>Archived</span>
+          </span>
+        </div>
       );
     }
     if (!signedIn) {
@@ -369,17 +402,39 @@ export function CommunityDetailClient({
     if (community.myMembershipStatus === "ACTIVE") {
       if (community.myRole === "OWNER") {
         return (
-          <Link
-            href={`/home/host?communityId=${community.id}`}
-            className={buttonClasses({ variant: "primary", size: "md" })}
-          >
-            <Plus className="h-4 w-4" weight="bold" aria-hidden="true" />
-            <span>Host event</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              busy={chatBusy}
+              onClick={handleOpenClubChat}
+            >
+              <ChatCircleDots className="h-4 w-4" weight="regular" aria-hidden="true" />
+              <span>Club chat</span>
+            </Button>
+            <Link
+              href={`/home/host?communityId=${community.id}`}
+              className={buttonClasses({ variant: "primary", size: "md" })}
+            >
+              <Plus className="h-4 w-4" weight="bold" aria-hidden="true" />
+              <span>Host event</span>
+            </Link>
+          </div>
         );
       }
       return (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            busy={chatBusy}
+            onClick={handleOpenClubChat}
+          >
+            <ChatCircleDots className="h-4 w-4" weight="regular" aria-hidden="true" />
+            <span>Club chat</span>
+          </Button>
           {community.canModerate && (
             <Link
               href={`/home/host?communityId=${community.id}`}

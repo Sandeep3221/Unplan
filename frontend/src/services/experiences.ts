@@ -139,8 +139,15 @@ export function getPublicExperienceBySlug(
   );
 }
 
-export function getPublicUserProfile(username: string): Promise<PublicUserProfile> {
-  return requestJson<PublicUserProfile>("/users/" + encodeURIComponent(username));
+export function getPublicUserProfile(
+  username: string,
+  includeAuth = false
+): Promise<PublicUserProfile> {
+  return requestJson<PublicUserProfile>(
+    "/users/" + encodeURIComponent(username),
+    {},
+    includeAuth ? "optional" : "none"
+  );
 }
 
 export function listMyExperiences(

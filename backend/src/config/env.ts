@@ -29,9 +29,69 @@ const envSchema = z.object({
   AWS_SECRET_ACCESS_KEY: optionalTrimmed,
   AWS_REGION: optionalTrimmed,
   STORAGE_BUCKET: optionalTrimmed,
+  NEON_REALTIME_URL: optionalTrimmed
+    .pipe(z.url({ protocol: /^(?:wss?|https?)$/, hostname: /.+/ }).optional()),
+  NEON_REALTIME_SECRET: optionalTrimmed,
+  VAPID_PUBLIC_KEY: optionalTrimmed,
+  VAPID_PRIVATE_KEY: optionalTrimmed,
+  VAPID_SUBJECT: optionalTrimmed.refine(
+    (value) => !value || /^(?:mailto:.+@.+|https:\/\/.+)$/i.test(value),
+    "Use a mailto: or https:// VAPID subject"
+  ),
+  NOTIFICATION_WORKER_ENABLED: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === "true")),
+  NOTIFICATION_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).max(60_000).default(5000),
+  REMINDER_POLL_INTERVAL_MS: z.coerce.number().int().min(5000).max(300_000).default(30_000),
+  NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().min(7).max(365).default(90),
 });
 
 export type Env = z.infer<typeof envSchema>;
+
+export interface RealtimeConfig {
+  url: string;
+  secret: string;
+  db: string;
+}
+
+export function readRealtimeConfig(env: Env): RealtimeConfig | undefined {
+  if (!env.NEON_REALTIME_URL || !env.NEON_REALTIME_SECRET) {
+    return undefined;
+  }
+  let dbName = "neondb";
+  if (env.DATABASE_URL) {
+    try {
+      const parsed = new URL(env.DATABASE_URL);
+      const pathDb = parsed.pathname.replace(/^\/+/, "");
+      if (pathDb) dbName = pathDb;
+    } catch {
+      // Fallback to default database name
+    }
+  }
+  return {
+    url: env.NEON_REALTIME_URL,
+    secret: env.NEON_REALTIME_SECRET,
+    db: dbName,
+  };
+}
+
+export interface PushConfig {
+  publicKey: string;
+  privateKey: string;
+  subject: string;
+}
+
+export function readPushConfig(env: Env): PushConfig | undefined {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY || !env.VAPID_SUBJECT) {
+    return undefined;
+  }
+  return {
+    publicKey: env.VAPID_PUBLIC_KEY,
+    privateKey: env.VAPID_PRIVATE_KEY,
+    subject: env.VAPID_SUBJECT,
+  };
+}
 
 export interface StorageConfig {
   endpoint: string;

@@ -2,7 +2,7 @@ import { Router } from "express";
 import type { RequestHandler } from "express";
 import type { PrismaClient } from "../../generated/prisma/client.ts";
 import { sendError, sendSuccess } from "../../lib/api-response.ts";
-import { requireActiveMember } from "../auth/member.ts";
+import { optionalActiveMember, requireActiveMember } from "../auth/member.ts";
 import { readProfile, readPublicProfile, saveProfile } from "./users.service.ts";
 import { onboarding, profileUpdate, username } from "./validation.ts";
 
@@ -42,10 +42,11 @@ export function accountRouter(db: PrismaClient | undefined, authUrl?: string) {
   return router;
 }
 
-export function publicUsersRouter(db: PrismaClient | undefined) {
+export function publicUsersRouter(db: PrismaClient | undefined, authUrl?: string) {
   const router = Router();
+  const optionalMember = optionalActiveMember(db, authUrl);
 
-  router.get("/:username", async (req, res) => {
+  router.get("/:username", optionalMember, async (req, res) => {
     if (!db) {
       sendError(res, 503, "DATABASE_UNAVAILABLE", "Database is unavailable.");
       return;
@@ -55,7 +56,7 @@ export function publicUsersRouter(db: PrismaClient | undefined) {
       sendError(res, 404, "USER_NOT_FOUND", "Member profile not found.");
       return;
     }
-    const profile = await readPublicProfile(db, parsed.data);
+    const profile = await readPublicProfile(db, parsed.data, res.locals.userId);
     if (!profile) {
       sendError(res, 404, "USER_NOT_FOUND", "Member profile not found.");
       return;
