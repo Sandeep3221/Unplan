@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowCounterClockwise, WarningCircle } from "@phosphor-icons/react";
 import { authClient } from "@/lib/auth/client";
 import { closeRealtimeClient } from "@/lib/realtime/client";
-import { account } from "@/services/account";
+import { account, AccountApiError } from "@/services/account";
 import { buttonClasses } from "@/components/ui/button";
 import { MemberShell } from "@/components/features/member-shell";
 import { MemberDiscover } from "@/components/features/member-discover";
@@ -61,6 +61,7 @@ export function MemberPage({
   const [profile, setProfile] = useState<Profile | null>(null);
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
+  const [accountInactive, setAccountInactive] = useState(false);
   const [reload, setReload] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
 
@@ -79,6 +80,9 @@ export function MemberPage({
       })
       .catch((err) => {
         if (active) {
+          setAccountInactive(
+            err instanceof AccountApiError && err.code === "ACCOUNT_INACTIVE"
+          );
           setError(err instanceof Error ? err.message : "Unable to load profile.");
         }
       });
@@ -128,20 +132,28 @@ export function MemberPage({
             <span>{error}</span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setError("");
-                setReload(reload + 1);
-              }}
-              className={buttonClasses({ variant: "secondary", size: "sm" })}
-            >
-              <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
-              <span>Retry</span>
-            </button>
-            <Link href="/auth/login" className={buttonClasses({ variant: "primary", size: "sm" })}>
-              Sign in
-            </Link>
+            {accountInactive ? (
+              <Link href="/safety" className={buttonClasses({ variant: "primary", size: "sm" })}>
+                Review restrictions & appeals
+              </Link>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setReload(reload + 1);
+                  }}
+                  className={buttonClasses({ variant: "secondary", size: "sm" })}
+                >
+                  <ArrowCounterClockwise className="h-3.5 w-3.5" weight="bold" aria-hidden="true" />
+                  <span>Retry</span>
+                </button>
+                <Link href="/auth/login" className={buttonClasses({ variant: "primary", size: "sm" })}>
+                  Sign in
+                </Link>
+              </>
+            )}
           </div>
         </div>
       )}

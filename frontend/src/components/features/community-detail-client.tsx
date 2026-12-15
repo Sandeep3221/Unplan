@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -27,6 +28,7 @@ import {
 import { CommunityFeed } from "@/components/features/community-feed";
 import { LiveExperienceCard } from "@/components/features/experience-card";
 import { ExperienceShareButton } from "@/components/features/experience-detail-actions";
+import { ReportSheet } from "@/components/features/report-sheet";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Field, inputBaseClasses } from "@/components/ui/field";
 import { InterestIcon } from "@/lib/interests";
@@ -507,7 +509,9 @@ export function CommunityDetailClient({
 
       {/* Edge-to-edge Cover Image */}
       <div className="relative -mx-4 aspect-[16/9] max-h-[300px] overflow-hidden bg-[var(--surface-subtle)] sm:mx-0 sm:rounded-3xl">
-        {coverUrl ? (
+        {coverUrl && community.visibility === "PRIVATE" ? (
+          <AuthorizedMediaImage apiPath={community.coverUrl} alt={community.name} />
+        ) : coverUrl ? (
           <Image unoptimized src={coverUrl} alt={community.name} fill priority className="object-cover" />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-[var(--surface-tint)] text-[var(--ink-muted)]">
@@ -520,7 +524,9 @@ export function CommunityDetailClient({
       <section className="relative flex flex-col gap-5 border-b border-[var(--border)] pb-6 pt-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex items-start gap-4">
           <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)] ring-2 ring-[var(--canvas)] sm:h-20 sm:w-20">
-            {avatarUrl ? (
+            {avatarUrl && community.visibility === "PRIVATE" ? (
+              <AuthorizedMediaImage apiPath={community.avatarUrl} alt="" />
+            ) : avatarUrl ? (
               <Image unoptimized src={avatarUrl} alt={community.name} fill className="object-cover" />
             ) : (
               <UsersThree className="h-8 w-8 text-[var(--accent)]" weight="regular" aria-hidden="true" />
@@ -559,7 +565,16 @@ export function CommunityDetailClient({
           </div>
         </div>
 
-        <div className="shrink-0">{renderJoinControl()}</div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {renderJoinControl()}
+          {signedIn && !community.canManageSettings && (
+            <ReportSheet
+              targetType="COMMUNITY"
+              targetId={community.id}
+              targetLabel="community"
+            />
+          )}
+        </div>
       </section>
 
       {actionError && (
@@ -588,6 +603,13 @@ export function CommunityDetailClient({
               members.
             </p>
           </div>
+          <p className="text-xs text-[var(--ink-muted)]">
+            Meeting club members offline? Review our{" "}
+            <Link href="/guidelines" className="font-semibold text-[var(--accent)] hover:underline">
+              Community & Safety Guidelines
+            </Link>
+            .
+          </p>
         </section>
       ) : (
         <div className="mt-4 grid gap-6">
@@ -638,7 +660,7 @@ export function CommunityDetailClient({
           </div>
 
           {/* TAB: FEED */}
-          {tab === "feed" && <CommunityFeed community={community} />}
+          {tab === "feed" && <CommunityFeed community={community} signedIn={signedIn} />}
 
           {/* TAB: EXPERIENCES */}
           {tab === "experiences" && (

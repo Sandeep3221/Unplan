@@ -54,11 +54,17 @@ export async function joinExperience(
         meetingPoint: true,
         latitude: true,
         longitude: true,
-        community: { select: { id: true, visibility: true } },
+        moderationStatus: true,
+        community: { select: { id: true, visibility: true, moderationStatus: true } },
       },
     });
 
-    if (!experience || experience.status === "DRAFT") {
+    if (
+      !experience ||
+      experience.status === "DRAFT" ||
+      experience.moderationStatus === "HIDDEN" ||
+      experience.community?.moderationStatus === "HIDDEN"
+    ) {
       throw new AppError(404, "EXPERIENCE_NOT_FOUND", "Experience not found.");
     }
     const hasAccess = await canAccessExperienceCommunity(
@@ -644,7 +650,16 @@ export async function listMyParticipations(
     ...(statusFilter ? { status: { in: statusFilter } } : {}),
     experience: {
       status: { not: "DRAFT" as const },
-      AND: [experienceVisibilityFilter(userId)],
+      OR: [
+        { communityId: null },
+        { community: { visibility: "PUBLIC" as const } },
+        {
+          community: {
+            visibility: "PRIVATE" as const,
+            members: { some: { userId, status: "ACTIVE" as const } },
+          },
+        },
+      ],
     },
   };
 
@@ -675,22 +690,39 @@ export async function listMyParticipations(
   const totalPages = Math.max(1, Math.ceil(total / query.limit));
 
   return {
-    items: rows.map((row) => ({
-      participation: formatParticipantRecord(row),
-      experience: toPublicDto(row.experience, now, {
+    items: rows.map((row) => {
+      const isModerated =
+        row.experience.moderationStatus === "HIDDEN" ||
+        row.experience.community?.moderationStatus === "HIDDEN";
+      const baseDto = toPublicDto(row.experience, now, {
         isSaved: savedSet.has(row.experienceId),
         myParticipationStatus: row.status,
         isHost: false,
-      }),
-      privateDetails:
-        row.status === "CONFIRMED"
+      });
+
+      return {
+        participation: formatParticipantRecord(row),
+        experience: isModerated
           ? {
-              meetingPoint: row.experience.meetingPoint,
-              latitude: row.experience.latitude,
-              longitude: row.experience.longitude,
+              ...baseDto,
+              title: "Activity removed by moderation",
+              description: null,
+              destination: null,
+              requirements: null,
+              coverImage: null,
+              isModerated: true,
             }
-          : null,
-    })),
+          : { ...baseDto, isModerated: false },
+        privateDetails:
+          row.status === "CONFIRMED" && !isModerated
+            ? {
+                meetingPoint: row.experience.meetingPoint,
+                latitude: row.experience.latitude,
+                longitude: row.experience.longitude,
+              }
+            : null,
+      };
+    }),
     pagination: {
       page: query.page,
       limit: query.limit,
@@ -712,11 +744,17 @@ export async function saveExperience(
       id: true,
       hostId: true,
       status: true,
-      community: { select: { id: true, visibility: true } },
+      moderationStatus: true,
+      community: { select: { id: true, visibility: true, moderationStatus: true } },
     },
   });
 
-  if (!experience || experience.status === "DRAFT") {
+  if (
+    !experience ||
+    experience.status === "DRAFT" ||
+    experience.moderationStatus === "HIDDEN" ||
+    experience.community?.moderationStatus === "HIDDEN"
+  ) {
     throw new AppError(404, "EXPERIENCE_NOT_FOUND", "Experience not found.");
   }
   const hasAccess = await canAccessExperienceCommunity(

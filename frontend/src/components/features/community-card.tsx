@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
 import { Lock, MapPin, UsersThree } from "@phosphor-icons/react";
 import { InterestIcon } from "@/lib/interests";
@@ -37,7 +38,9 @@ export function CommunityCard({
         className="block rounded-2xl transition-transform duration-200 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
       >
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[var(--surface-subtle)] ring-1 ring-inset ring-black/5 dark:ring-white/10">
-          {coverUrl ? (
+          {coverUrl && community.visibility === "PRIVATE" ? (
+            <AuthorizedMediaImage apiPath={community.coverUrl} alt={community.name} />
+          ) : coverUrl ? (
             <Image
               unoptimized
               src={coverUrl}
@@ -96,7 +99,9 @@ export function CommunityCard({
           className="flex items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
           <span className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)] text-[var(--ink-muted)] ring-1 ring-[var(--border)]">
-            {avatarUrl ? (
+            {avatarUrl && community.visibility === "PRIVATE" ? (
+              <AuthorizedMediaImage apiPath={community.avatarUrl} alt="" />
+            ) : avatarUrl ? (
               <Image unoptimized src={avatarUrl} alt="" fill className="object-cover" />
             ) : (
               <UsersThree className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />

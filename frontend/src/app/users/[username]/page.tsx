@@ -7,7 +7,7 @@ import { LiveExperienceCard } from "@/components/features/experience-card";
 import { PublicProfileActions } from "@/components/features/public-profile-actions";
 import { PublicNav } from "@/components/features/landing/public-nav";
 import { Brand } from "@/components/layout/brand";
-import { apiBaseUrl } from "@/lib/api";
+import { apiBaseUrl, resolveApiMediaUrl } from "@/lib/api";
 import { InterestIcon } from "@/lib/interests";
 import type { PublicUserProfile } from "@/types/experience";
 
@@ -33,7 +33,7 @@ export async function generateMetadata({
   const profile = await fetchPublicProfile(username);
   if (!profile) {
     return {
-      title: "Member not found - Unplan",
+      title: "Member not found - Unplan", robots: { index: false },
     };
   }
   const name = profile.displayName || `@${profile.username}`;
@@ -44,7 +44,9 @@ export async function generateMetadata({
   return {
     title: `${name} (@${profile.username}) - Unplan`,
     description,
+    alternates: { canonical: "/users/" + encodeURIComponent(profile.username) },
     openGraph: {
+      url: "/users/" + encodeURIComponent(profile.username),
       title: `${name} on Unplan`,
       description,
       images: profile.profileImageUrl ? [{ url: profile.profileImageUrl }] : undefined,
@@ -195,11 +197,7 @@ export default async function PublicUserProfilePage({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {profile.publicCommunities.map((club) => {
-                const avatarSrc = club.avatarUrl
-                  ? /^https?:\/\//i.test(club.avatarUrl)
-                    ? club.avatarUrl
-                    : apiBaseUrl.replace(/\/api\/v1\/?$/, "") + club.avatarUrl
-                  : null;
+                const avatarSrc = resolveApiMediaUrl(club.avatarUrl);
                 return (
                   <Link
                     key={club.id}

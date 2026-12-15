@@ -53,6 +53,10 @@ export function categoryForType(type: NotificationType): NotificationCategory {
     case "NEW_COMMUNITY_MESSAGE":
       return "MESSAGING";
     case "ACCOUNT_ESSENTIAL_NOTICE":
+    case "ACCOUNT_RESTRICTED":
+    case "ACCOUNT_REACTIVATED":
+    case "CONTENT_MODERATED":
+    case "APPEAL_UPDATED":
       return "ACCOUNT";
   }
 }
@@ -103,9 +107,10 @@ async function resolveMaterializeTargets(
           slug: true,
           title: true,
           status: true,
+          moderationStatus: true,
           startsAt: true,
           hostId: true,
-          community: { select: { id: true, visibility: true } },
+          community: { select: { id: true, visibility: true, moderationStatus: true } },
           participants: {
             where: { status: "CONFIRMED" },
             select: { userId: true },
@@ -113,6 +118,9 @@ async function resolveMaterializeTargets(
         },
       });
       if (!exp || exp.status === "DRAFT") return [];
+      if (exp.moderationStatus === "HIDDEN" || exp.community?.moderationStatus === "HIDDEN") {
+        return [];
+      }
       if (eventType === "EXPERIENCE_CANCELLED" && exp.status !== "CANCELLED") return [];
       if (eventType !== "EXPERIENCE_CANCELLED" && exp.status !== "PUBLISHED") return [];
       if (
@@ -196,10 +204,13 @@ async function resolveMaterializeTargets(
           id: true,
           slug: true,
           title: true,
-          community: { select: { id: true, visibility: true } },
+          moderationStatus: true,
+          community: { select: { id: true, visibility: true, moderationStatus: true } },
         },
       });
-      if (!exp) return [];
+      if (!exp || exp.moderationStatus === "HIDDEN" || exp.community?.moderationStatus === "HIDDEN") {
+        return [];
+      }
       if (eventType === "PARTICIPATION_APPROVED" && exp.community?.visibility === "PRIVATE") {
         const clubMember = await tx.communityMember.findUnique({
           where: {
@@ -232,13 +243,14 @@ async function resolveMaterializeTargets(
           name: true,
           visibility: true,
           status: true,
+          moderationStatus: true,
           members: {
             where: { status: "ACTIVE", role: { in: ["OWNER", "MODERATOR"] } },
             select: { userId: true },
           },
         },
       });
-      if (!comm || comm.status === "ARCHIVED") return [];
+      if (!comm || comm.status === "ARCHIVED" || comm.moderationStatus === "HIDDEN") return [];
       return comm.members
         .filter((m) => m.userId !== actorId)
         .map((m) => ({
@@ -286,13 +298,14 @@ async function resolveMaterializeTargets(
           slug: true,
           name: true,
           visibility: true,
+          moderationStatus: true,
           members: {
             where: { status: "ACTIVE" },
             select: { userId: true },
           },
         },
       });
-      if (!comm) return [];
+      if (!comm || comm.moderationStatus === "HIDDEN") return [];
       return comm.members
         .filter((m) => m.userId !== actorId)
         .map((m) => ({
@@ -314,10 +327,28 @@ async function resolveMaterializeTargets(
         select: {
           id: true,
           authorId: true,
-          community: { select: { id: true, slug: true, name: true, visibility: true, status: true } },
+          moderationStatus: true,
+          community: {
+            select: {
+              id: true,
+              slug: true,
+              name: true,
+              visibility: true,
+              status: true,
+              moderationStatus: true,
+            },
+          },
         },
       });
-      if (!post || post.authorId === actorId || post.community.status === "ARCHIVED") return [];
+      if (
+        !post ||
+        post.moderationStatus === "HIDDEN" ||
+        post.community.moderationStatus === "HIDDEN" ||
+        post.authorId === actorId ||
+        post.community.status === "ARCHIVED"
+      ) {
+        return [];
+      }
       if (post.community.visibility === "PRIVATE") {
         const authorMembership = await tx.communityMember.findUnique({
           where: {
@@ -390,7 +421,8 @@ async function resolveMaterializeTargets(
               title: true,
               hostId: true,
               status: true,
-              community: { select: { id: true, visibility: true } },
+              moderationStatus: true,
+              community: { select: { id: true, visibility: true, moderationStatus: true } },
               participants: {
                 where: { status: "CONFIRMED" },
                 select: { userId: true },
@@ -404,6 +436,7 @@ async function resolveMaterializeTargets(
               name: true,
               visibility: true,
               status: true,
+              moderationStatus: true,
               members: {
                 where: { status: "ACTIVE" },
                 select: { userId: true },
@@ -428,7 +461,13 @@ async function resolveMaterializeTargets(
         if (conv.directRequestStatus !== "ACCEPTED") return [];
         eligibleIds = conv.members.map((m) => m.userId).filter((id) => id !== actorId);
       } else if (conv.type === "EXPERIENCE" && conv.experience) {
-        if (conv.experience.status === "DRAFT") return [];
+        if (
+          conv.experience.status === "DRAFT" ||
+          conv.experience.moderationStatus === "HIDDEN" ||
+          conv.experience.community?.moderationStatus === "HIDDEN"
+        ) {
+          return [];
+        }
         experienceId = conv.experience.id;
         experienceSlug = conv.experience.slug;
         title = conv.experience.title ?? "Experience chat";
@@ -453,6 +492,7 @@ async function resolveMaterializeTargets(
           eligibleIds = [...rawIds];
         }
       } else if (conv.type === "COMMUNITY" && conv.community) {
+        if (conv.community.moderationStatus === "HIDDEN") return [];
         communityId = conv.community.id;
         communitySlug = conv.community.slug;
         title = conv.community.name;
@@ -489,14 +529,23 @@ async function resolveMaterializeTargets(
         }));
     }
 
-    case "ACCOUNT_ESSENTIAL_NOTICE": {
+    case "ACCOUNT_ESSENTIAL_NOTICE":
+    case "ACCOUNT_RESTRICTED":
+    case "ACCOUNT_REACTIVATED":
+    case "CONTENT_MODERATED":
+    case "APPEAL_UPDATED": {
       if (!payload.recipientId) return [];
       return [
         {
           recipientId: payload.recipientId,
           actorId: null,
+          experienceId: payload.experienceId ?? null,
+          communityId: payload.communityId ?? null,
           metadata: {
-            noticeKey: payload.noticeKey ?? "welcome",
+            noticeKey: payload.noticeKey ?? "notice",
+            ...(payload.restrictionType ? { restrictionType: payload.restrictionType } : {}),
+            ...(payload.appealStatus ? { appealStatus: payload.appealStatus } : {}),
+            ...(payload.targetType ? { targetType: payload.targetType } : {}),
           },
         },
       ];
@@ -511,17 +560,15 @@ function asMetaRecord(value: Prisma.JsonValue | null | undefined): Record<string
   return {};
 }
 
-export async function materializeNotificationEvent(
-  db: PrismaClient,
+async function materializeNotificationEvent(
+  tx: Prisma.TransactionClient,
   event: {
     id: string;
     eventType: NotificationType;
     payload: Prisma.JsonValue;
     dedupKey: string;
-  },
-  pushService?: PushDeliveryService,
-  logger?: SafeLogger
-): Promise<{ createdOrUpdated: number; pushSent: number }> {
+  }
+): Promise<PushTarget[]> {
   const parsedPayload = notificationEventPayloadSchema.safeParse(event.payload);
   if (!parsedPayload.success) {
     throw new Error("INVALID_EVENT_PAYLOAD");
@@ -530,131 +577,122 @@ export async function materializeNotificationEvent(
   const category = categoryForType(event.eventType);
   const now = new Date();
 
-  const pushTargets = await db.$transaction(async (tx) => {
-    const rawTargets = await resolveMaterializeTargets(
-      tx,
-      event.eventType,
-      parsedPayload.data,
-      now
-    );
-    if (rawTargets.length === 0) return [] as PushTarget[];
+  if (event.eventType === "EXPERIENCE_REMINDER_24H" || event.eventType === "EXPERIENCE_REMINDER_1H") {
+    const id = parsedPayload.data.experienceId;
+    if (!id) return [];
+    const reminder = await tx.scheduledReminder.findUnique({
+      where: { dedupKey: event.dedupKey }, select: { status: true },
+    });
+    if (reminder?.status !== "SENT") return [];
+  }
 
-    const recipientIds = [...new Set(rawTargets.map((t) => t.recipientId))];
-    const actorId = parsedPayload.data.actorId ?? null;
+  const rawTargets = await resolveMaterializeTargets(
+    tx,
+    event.eventType,
+    parsedPayload.data,
+    now
+  );
+  if (rawTargets.length === 0) return [] as PushTarget[];
 
-    const [users, prefs, blocks] = await Promise.all([
-      tx.user.findMany({
-        where: { id: { in: recipientIds }, status: "ACTIVE" },
-        select: { id: true },
-      }),
-      tx.notificationPreference.findMany({
-        where: { userId: { in: recipientIds }, category },
-        select: { userId: true, inAppEnabled: true, pushEnabled: true },
-      }),
-      actorId
-        ? tx.userBlock.findMany({
-            where: {
-              OR: [
-                { blockerId: actorId, blockedId: { in: recipientIds } },
-                { blockedId: actorId, blockerId: { in: recipientIds } },
-              ],
-            },
-            select: { blockerId: true, blockedId: true },
-          })
-        : Promise.resolve([]),
-    ]);
+  const recipientIds = [...new Set(rawTargets.map((t) => t.recipientId))];
+  const actorId = parsedPayload.data.actorId ?? null;
 
-    const activeUserSet = new Set(users.map((u) => u.id));
-    const prefMap = new Map(prefs.map((p) => [p.userId, p]));
-    const blockedSet = new Set(
-      blocks.map((b) => (b.blockerId === actorId ? b.blockedId : b.blockerId))
-    );
+  const [users, prefs, blocks] = await Promise.all([
+    tx.user.findMany({
+      where: { id: { in: recipientIds }, status: "ACTIVE" },
+      select: { id: true },
+    }),
+    tx.notificationPreference.findMany({
+      where: { userId: { in: recipientIds }, category },
+      select: { userId: true, inAppEnabled: true, pushEnabled: true },
+    }),
+    actorId
+      ? tx.userBlock.findMany({
+          where: {
+            OR: [
+              { blockerId: actorId, blockedId: { in: recipientIds } },
+              { blockedId: actorId, blockerId: { in: recipientIds } },
+            ],
+          },
+          select: { blockerId: true, blockedId: true },
+        })
+      : Promise.resolve([]),
+  ]);
 
-    const eligiblePush: PushTarget[] = [];
+  const activeUserSet = new Set(users.map((u) => u.id));
+  const prefMap = new Map(prefs.map((p) => [p.userId, p]));
+  const blockedSet = new Set(
+    blocks.map((b) => (b.blockerId === actorId ? b.blockedId : b.blockerId))
+  );
 
-    for (const target of rawTargets) {
-      if (!activeUserSet.has(target.recipientId)) continue;
-      if (blockedSet.has(target.recipientId)) continue;
+  const eligiblePush: PushTarget[] = [];
 
-      const pref = prefMap.get(target.recipientId);
-      const inAppEnabled = category === "ACCOUNT" ? true : (pref?.inAppEnabled ?? true);
-      const pushEnabled = pref?.pushEnabled ?? true;
-      const rowDedupKey = `${event.dedupKey}:${target.recipientId}`;
+  for (const target of rawTargets.sort((a, b) => a.recipientId.localeCompare(b.recipientId))) {
+    if (!activeUserSet.has(target.recipientId)) continue;
+    if (blockedSet.has(target.recipientId)) continue;
 
-      if (inAppEnabled) {
-        if (target.groupingKey) {
-          const existingUnread = await tx.notification.findFirst({
-            where: {
-              recipientId: target.recipientId,
-              groupingKey: target.groupingKey,
-              readAt: null,
-            },
-            orderBy: [{ createdAt: "desc" }],
-            select: { id: true, dedupKey: true, metadata: true },
-          });
+    const pref = prefMap.get(target.recipientId);
+    const inAppEnabled = category === "ACCOUNT" ? true : (pref?.inAppEnabled ?? true);
+    const pushEnabled = pref?.pushEnabled ?? true;
+    const rowDedupKey = `${event.dedupKey}:${target.recipientId}`;
 
-          if (existingUnread) {
-            if (existingUnread.dedupKey !== rowDedupKey) {
-              const prevMeta = asMetaRecord(existingUnread.metadata);
-              const prevActors = Array.isArray(prevMeta.recentActorIds)
-                ? prevMeta.recentActorIds.filter((v): v is string => typeof v === "string")
-                : [];
-              const mergedActors =
-                target.actorId && !prevActors.includes(target.actorId)
-                  ? [...prevActors, target.actorId].slice(-10)
-                  : prevActors;
+    if (inAppEnabled) {
+      if (target.groupingKey) {
+        // Serialize unread group changes by recipient across workers.
+        await tx.$executeRaw `SELECT pg_advisory_xact_lock(hashtext(${target.recipientId}), 9107)`;
+        const existingUnread = await tx.notification.findFirst({
+          where: {
+            recipientId: target.recipientId,
+            groupingKey: target.groupingKey,
+            readAt: null,
+          },
+          orderBy: [{ createdAt: "desc" }],
+          select: { id: true, dedupKey: true, metadata: true },
+        });
 
-              const prevActorCount =
-                typeof prevMeta.actorCount === "number" ? prevMeta.actorCount : 1;
-              const prevMsgCount =
-                typeof prevMeta.messageCount === "number" ? prevMeta.messageCount : 1;
+        if (existingUnread) {
+          if (existingUnread.dedupKey !== rowDedupKey) {
+            const prevMeta = asMetaRecord(existingUnread.metadata);
+            const prevActors = Array.isArray(prevMeta.recentActorIds)
+              ? prevMeta.recentActorIds.filter((v): v is string => typeof v === "string")
+              : [];
+            const mergedActors =
+              target.actorId && !prevActors.includes(target.actorId)
+                ? [...prevActors, target.actorId].slice(-10)
+                : prevActors;
 
-              const nextActorCount =
-                target.groupingMode === "DISTINCT_ACTORS"
-                  ? target.actorId && !prevActors.includes(target.actorId)
-                    ? prevActorCount + 1
-                    : prevActorCount
-                  : target.groupingMode === "INCREMENT_COUNT"
-                    ? prevActorCount + 1
-                    : mergedActors.length || 1;
+            const prevActorCount =
+              typeof prevMeta.actorCount === "number" ? prevMeta.actorCount : 1;
+            const prevMsgCount =
+              typeof prevMeta.messageCount === "number" ? prevMeta.messageCount : 1;
 
-              const nextMessageCount =
-                target.groupingMode === "INCREMENT_MESSAGES"
-                  ? prevMsgCount + 1
-                  : undefined;
+            const nextActorCount =
+              target.groupingMode === "DISTINCT_ACTORS"
+                ? target.actorId && !prevActors.includes(target.actorId)
+                  ? prevActorCount + 1
+                  : prevActorCount
+                : target.groupingMode === "INCREMENT_COUNT"
+                  ? prevActorCount + 1
+                  : mergedActors.length || 1;
 
-              await tx.notification.update({
-                where: { id: existingUnread.id },
-                data: {
-                  ...(target.actorId ? { actorId: target.actorId } : {}),
-                  metadata: {
-                    ...prevMeta,
-                    ...target.metadata,
-                    recentActorIds: mergedActors,
-                    actorCount: nextActorCount,
-                    ...(nextMessageCount !== undefined ? { messageCount: nextMessageCount } : {}),
-                  } as Prisma.InputJsonValue,
-                  updatedAt: now,
-                },
-              });
-            }
-          } else {
-            await tx.notification.upsert({
-              where: { dedupKey: rowDedupKey },
-              create: {
-                recipientId: target.recipientId,
-                actorId: target.actorId,
-                category,
-                type: event.eventType,
-                experienceId: target.experienceId ?? null,
-                communityId: target.communityId ?? null,
-                postId: target.postId ?? null,
-                conversationId: target.conversationId ?? null,
-                groupingKey: target.groupingKey,
-                dedupKey: rowDedupKey,
-                metadata: target.metadata as Prisma.InputJsonValue,
+            const nextMessageCount =
+              target.groupingMode === "INCREMENT_MESSAGES"
+                ? prevMsgCount + 1
+                : undefined;
+
+            await tx.notification.update({
+              where: { id: existingUnread.id },
+              data: {
+                ...(target.actorId ? { actorId: target.actorId } : {}),
+                metadata: {
+                  ...prevMeta,
+                  ...target.metadata,
+                  recentActorIds: mergedActors,
+                  actorCount: nextActorCount,
+                  ...(nextMessageCount !== undefined ? { messageCount: nextMessageCount } : {}),
+                } as Prisma.InputJsonValue,
+                updatedAt: now,
               },
-              update: {},
             });
           }
         } else {
@@ -669,71 +707,86 @@ export async function materializeNotificationEvent(
               communityId: target.communityId ?? null,
               postId: target.postId ?? null,
               conversationId: target.conversationId ?? null,
-              groupingKey: null,
+              groupingKey: target.groupingKey,
               dedupKey: rowDedupKey,
               metadata: target.metadata as Prisma.InputJsonValue,
             },
             update: {},
           });
         }
-      }
-
-      if (pushEnabled) {
-        eligiblePush.push({
-          recipientId: target.recipientId,
-          type: event.eventType,
-          category,
-          experienceSlug: target.experienceSlug,
-          communitySlug: target.communitySlug,
-          conversationId: target.conversationId,
-          isPrivateContext: target.isPrivateContext,
+      } else {
+        await tx.notification.upsert({
+          where: { dedupKey: rowDedupKey },
+          create: {
+            recipientId: target.recipientId,
+            actorId: target.actorId,
+            category,
+            type: event.eventType,
+            experienceId: target.experienceId ?? null,
+            communityId: target.communityId ?? null,
+            postId: target.postId ?? null,
+            conversationId: target.conversationId ?? null,
+            groupingKey: null,
+            dedupKey: rowDedupKey,
+            metadata: target.metadata as Prisma.InputJsonValue,
+          },
+          update: {},
         });
       }
     }
 
-    return eligiblePush;
-  });
-
-  // External Web Push delivery happens strictly outside DB transactions.
-  let pushSent = 0;
-  if (pushService?.isConfigured && pushTargets.length > 0) {
-    const subs = await db.pushSubscription.findMany({
-      where: { userId: { in: pushTargets.map((t) => t.recipientId) } },
-      select: { id: true, userId: true, endpoint: true, p256dh: true, auth: true },
-    });
-
-    const subsByUser = new Map<string, typeof subs>();
-    for (const sub of subs) {
-      const list = subsByUser.get(sub.userId) ?? [];
-      list.push(sub);
-      subsByUser.set(sub.userId, list);
-    }
-
-    const expiredIds: string[] = [];
-    for (const target of pushTargets) {
-      const userSubs = subsByUser.get(target.recipientId);
-      if (!userSubs || userSubs.length === 0) continue;
-
-      const payload = buildSafePushPayload(target);
-      for (const sub of userSubs) {
-        const outcome = await pushService.send(sub, payload);
-        if (outcome === "sent") {
-          pushSent++;
-        } else if (outcome === "expired") {
-          expiredIds.push(sub.id);
-        }
-      }
-    }
-
-    if (expiredIds.length > 0) {
-      await db.pushSubscription.deleteMany({
-        where: { id: { in: expiredIds } },
+    if (pushEnabled) {
+      eligiblePush.push({
+        recipientId: target.recipientId,
+        type: event.eventType,
+        category,
+        experienceSlug: target.experienceSlug,
+        communitySlug: target.communitySlug,
+        conversationId: target.conversationId,
+        isPrivateContext: target.isPrivateContext,
       });
-      logger?.info({ expiredCount: expiredIds.length }, "Removed expired Web Push subscriptions");
     }
   }
 
-  return { createdOrUpdated: pushTargets.length, pushSent };
+  return eligiblePush;
+}
+
+async function deliverPush(db: PrismaClient, pushTargets: PushTarget[], pushService: PushDeliveryService, logger?: SafeLogger) {
+
+  // External Web Push delivery happens strictly outside DB transactions.
+  if (pushTargets.length === 0) return;
+  const subs = await db.pushSubscription.findMany({
+    where: { userId: { in: pushTargets.map((t) => t.recipientId) } },
+    select: { id: true, userId: true, endpoint: true, p256dh: true, auth: true },
+  });
+
+  const subsByUser = new Map<string, typeof subs>();
+  for (const sub of subs) {
+    const list = subsByUser.get(sub.userId) ?? [];
+    list.push(sub);
+    subsByUser.set(sub.userId, list);
+  }
+
+  const expiredIds: string[] = [];
+  for (const target of pushTargets) {
+    const userSubs = subsByUser.get(target.recipientId);
+    if (!userSubs || userSubs.length === 0) continue;
+
+    const payload = buildSafePushPayload(target);
+    for (const sub of userSubs) {
+      const outcome = await pushService.send(sub, payload);
+      if (outcome === "expired") {
+        expiredIds.push(sub.id);
+      }
+    }
+  }
+
+  if (expiredIds.length > 0) {
+    await db.pushSubscription.deleteMany({
+      where: { id: { in: expiredIds } },
+    });
+    logger?.info({ expiredCount: expiredIds.length }, "Removed expired Web Push subscriptions");
+  }
 }
 
 export async function processPendingNotificationEvents(
@@ -745,7 +798,7 @@ export async function processPendingNotificationEvents(
     now?: Date;
   } = {}
 ): Promise<{ claimed: number; processed: number; failed: number }> {
-  const batchSize = options.batchSize ?? 20;
+  const batchSize = Math.max(1, Math.min(100, options.batchSize ?? 20));
   const now = options.now ?? new Date();
   const leaseUntil = new Date(now.getTime() + LEASE_MS);
 
@@ -785,51 +838,47 @@ export async function processPendingNotificationEvents(
   let failed = 0;
 
   for (const event of claimed) {
+    const ownedClaim = () => ({
+      id: event.id, status: "PROCESSING" as const, attemptCount: event.attemptCount,
+      AND: [{ leaseExpiresAt: leaseUntil }, { leaseExpiresAt: { gt: options.now ?? new Date() } }],
+    });
+    let pushTargets: PushTarget[] | null;
     try {
-      await materializeNotificationEvent(db, event, options.pushService, options.logger);
-      await db.notificationEvent.update({
-        where: { id: event.id },
+      pushTargets = await db.$transaction(async (tx) => {
+        // Hold the claim lock until notification writes and completion commit together.
+        const completed = await tx.notificationEvent.updateMany({
+          where: ownedClaim(),
+          data: { status: "PROCESSED", processedAt: new Date(), leaseExpiresAt: null, lastError: null },
+        });
+        if (!completed.count) return null;
+        if (event.attemptCount > MAX_EVENT_ATTEMPTS) throw Error("Attempts exhausted");
+        return materializeNotificationEvent(tx, event);
+      });
+    } catch {
+      const exhausted = event.attemptCount >= MAX_EVENT_ATTEMPTS;
+      const delayMs = Math.min(MAX_RETRY_MS, BASE_RETRY_MS * 2 ** (event.attemptCount - 1));
+      const updated = await db.notificationEvent.updateMany({
+        where: ownedClaim(),
         data: {
-          status: "PROCESSED",
-          processedAt: new Date(),
-          leaseExpiresAt: null,
-          lastError: null,
+          status: exhausted ? "FAILED" : "PENDING",
+          ...(!exhausted && { nextAttemptAt: new Date(Date.now() + delayMs) }),
+          leaseExpiresAt: null, lastError: "Notification materialization failed",
         },
       });
-      processed++;
-    } catch (error) {
-      const safeError = error instanceof Error ? error.message.slice(0, 280) : "Processing error";
-      const attempts = event.attemptCount;
-      if (attempts >= MAX_EVENT_ATTEMPTS) {
-        await db.notificationEvent.update({
-          where: { id: event.id },
-          data: {
-            status: "FAILED",
-            leaseExpiresAt: null,
-            lastError: safeError,
-          },
-        });
-        options.logger?.error(
-          { eventId: event.id, eventType: event.eventType, attemptCount: attempts },
-          "Notification event exhausted retries"
-        );
-      } else {
-        const delayMs = Math.min(MAX_RETRY_MS, BASE_RETRY_MS * Math.pow(2, Math.max(0, attempts - 1)));
-        await db.notificationEvent.update({
-          where: { id: event.id },
-          data: {
-            status: "PENDING",
-            nextAttemptAt: new Date(Date.now() + delayMs),
-            leaseExpiresAt: null,
-            lastError: safeError,
-          },
-        });
-        options.logger?.warn(
-          { eventId: event.id, eventType: event.eventType, attemptCount: attempts, delayMs },
-          "Notification event scheduled for retry"
-        );
+      if (updated.count) {
+        failed++;
+        options.logger?.warn({ eventId: event.id, attemptCount: event.attemptCount, exhausted }, "Notification processing failed");
       }
-      failed++;
+      continue;
+    }
+    if (pushTargets === null) continue;
+    processed++;
+    if (options.pushService?.isConfigured) {
+      try {
+        await deliverPush(db, pushTargets, options.pushService, options.logger);
+      } catch {
+        options.logger?.warn({ eventId: event.id }, "Web Push delivery failed after notification commit");
+      }
     }
   }
 
@@ -844,7 +893,7 @@ export async function processDueReminders(
     now?: Date;
   } = {}
 ): Promise<{ claimed: number; enqueued: number; skipped: number }> {
-  const batchSize = options.batchSize ?? 25;
+  const batchSize = Math.max(1, Math.min(100, options.batchSize ?? 25));
   const now = options.now ?? new Date();
   const leaseUntil = new Date(now.getTime() + LEASE_MS);
 
@@ -884,54 +933,39 @@ export async function processDueReminders(
 
   for (const reminder of claimed) {
     const outcome = await db.$transaction(async (tx) => {
+      // Match the lock order used by experience edits before checking the reminder claim.
+      await tx.$queryRaw `SELECT id FROM "public"."Experience" WHERE id = ${reminder.experienceId}::uuid FOR UPDATE`;
+      const currentTime = options.now ?? new Date();
       const exp = await tx.experience.findUnique({
         where: { id: reminder.experienceId },
         select: { id: true, status: true, startsAt: true },
       });
-
-      // Do not send reminders if experience was cancelled, drafted, or already started.
-      if (!exp || exp.status !== "PUBLISHED" || !exp.startsAt || exp.startsAt.getTime() <= now.getTime()) {
-        await tx.scheduledReminder.update({
-          where: { id: reminder.id },
-          data: {
-            status: exp?.status === "CANCELLED" ? "CANCELLED" : "SKIPPED",
-            leaseExpiresAt: null,
-            processedAt: now,
-          },
-        });
-        return "skipped" as const;
-      }
-
-      const eventType: NotificationType =
-        reminder.reminderType === "REMINDER_24H"
-          ? "EXPERIENCE_REMINDER_24H"
-          : "EXPERIENCE_REMINDER_1H";
-
+      const shouldSend = exp?.status === "PUBLISHED" && exp.startsAt && exp.startsAt > currentTime;
+      const completed = await tx.scheduledReminder.updateMany({
+        where: {
+          id: reminder.id, status: "PROCESSING", dedupKey: reminder.dedupKey,
+          AND: [{ leaseExpiresAt: leaseUntil }, { leaseExpiresAt: { gt: currentTime } }],
+        },
+        data: {
+          status: shouldSend ? "SENT" : exp?.status === "CANCELLED" ? "CANCELLED" : "SKIPPED",
+          leaseExpiresAt: null, processedAt: currentTime,
+        },
+      });
+      if (!completed.count) return null;
+      if (!shouldSend || !exp) return "skipped";
       await tx.notificationEvent.upsert({
         where: { dedupKey: reminder.dedupKey },
         create: {
-          eventType,
-          payload: { experienceId: exp.id } as Prisma.InputJsonValue,
-          dedupKey: reminder.dedupKey,
-          status: "PENDING",
-          nextAttemptAt: now,
+          eventType: reminder.reminderType === "REMINDER_24H" ? "EXPERIENCE_REMINDER_24H" : "EXPERIENCE_REMINDER_1H",
+          payload: { experienceId: exp.id },
+          dedupKey: reminder.dedupKey, status: "PENDING", nextAttemptAt: currentTime,
         },
         update: {},
       });
-
-      await tx.scheduledReminder.update({
-        where: { id: reminder.id },
-        data: {
-          status: "SENT",
-          leaseExpiresAt: null,
-          processedAt: now,
-        },
-      });
-      return "enqueued" as const;
+      return "enqueued";
     });
-
     if (outcome === "enqueued") enqueued++;
-    else skipped++;
+    if (outcome === "skipped") skipped++;
   }
 
   if (enqueued > 0 || skipped > 0) {
@@ -950,7 +984,11 @@ export async function cleanupNotificationData(
   const reminderCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
   const readNotifCutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
 
-  const [events, reminders, notifications] = await db.$transaction([
+  const [, events, reminders, notifications] = await db.$transaction([
+    db.report.updateMany({
+      where: { evidenceExpiresAt: { lte: now }, evidenceSnapshot: { not: Prisma.DbNull } },
+      data: { evidenceSnapshot: Prisma.DbNull },
+    }),
     db.notificationEvent.deleteMany({
       where: { status: "PROCESSED", processedAt: { lt: eventCutoff } },
     }),

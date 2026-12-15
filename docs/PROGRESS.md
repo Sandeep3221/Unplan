@@ -51,8 +51,70 @@ The project owner confirmed that the Next.js frontend, Express backend, Prisma a
 - **Domain Integrations:** Integrated transactional outbox and reminder helpers into `users.service.ts`, `experiences.service.ts`, `participation.service.ts`, `communities.service.ts`, `community-feed.service.ts`, and `messaging.service.ts`.
 - **Frontend Notification Centre, Preferences & Service Worker:** Built `src/types/notifications.ts`, `src/services/notifications.ts`, `src/lib/push/client.ts`, `public/sw.js`, `NotificationsCentre` (`/notifications`), `NotificationPreferencesView` (`/notifications/settings`), desktop header notification popover and mobile bell badge in `MemberShell`, and preferences link in `MemberProfile`.
 
+## Phase 8 Trust, Safety & Administration implementation
+
+- **Database & Migration:** Extended `Role` (`MODERATOR`, `SUPER_ADMIN`) and `NotificationType` (`ACCOUNT_RESTRICTED`, `ACCOUNT_REACTIVATED`, `CONTENT_MODERATED`, `APPEAL_UPDATED`), added `Location.isActive`, added `ContentModerationStatus` visibility + moderation metadata across `Experience`, `Community`, `CommunityPost`, `CommunityPostComment`, and `Message`, and added `Report`, `ModerationAction`, `AccountRestriction`, `ModerationAppeal`, and `AdminAuditLog` models (plus partial unique open-report and open-appeal indexes) in `backend/prisma/schema.prisma` and additive migration `20261215000200_trust_safety_admin`.
+- **Backend RBAC, Bootstrap & Trust/Safety Modules:** Added `requirePlatformRole`, `assertCanActOnUser`, and `recordAdminAuditLog` in `src/modules/auth/admin.ts` plus `requireAuthenticatedUser` in `src/modules/auth/member.ts`. Implemented manual CLI bootstrap `npm run admin:bootstrap -- --username <username>` in `src/scripts/admin-bootstrap.ts`. Built `src/modules/reports/`, `src/modules/moderation/`, and `src/modules/admin/`, wired them into `src/app.ts`, and integrated active restriction enforcement, `HIDDEN` content isolation, message tombstones, and inactive location rejection across `users`, `experiences`, `participation`, `communities`, `messaging`, and `notifications`.
+- **Consumer Safety UI & Protected Admin Console:** Added `ReportSheet` (`src/components/features/report-sheet.tsx`), `/guidelines` (`src/app/guidelines/page.tsx`), `/safety` (`SafetyPortal`), and suspended-account appeal routing in `MemberPage`, integrated reporting into public user profiles, experience details, communities, club posts/comments, and messaging threads. Built the protected operational `/admin` console (`/admin`, `/admin/users`, `/admin/users/[id]`, `/admin/reports`, `/admin/reports/[id]`, `/admin/experiences`, `/admin/communities`, `/admin/moderation`, `/admin/appeals`, `/admin/categories`, `/admin/locations`, `/admin/audit-logs`, `/admin/settings`) with a staff-only `Admin Console` entry point in `MemberShell`.
+
 ## Deployment and validation
 
-- **Backend:** `npm run db:validate`, `npm run lint` (`--max-warnings=0`), `npm run type-check`, `npm run build`, and `npm test` (11/11 passing tests across `tests/*.test.ts` using PGlite + mocked storage/push + EdDSA JWTs, including `tests/notifications.test.ts` covering transactional outbox recording, concurrent `FOR UPDATE SKIP LOCKED` worker claims, lease recovery & retry limits, grouping/deduplication, mute/block/preference enforcement, private community access masking, `24h`/`1h` reminder scheduling/rescheduling/cancellation/post-start skipping/removed-participant exclusion, cutoff mark-all-read, push SSRF/ownership/expired cleanup, and `@neon/realtime/server` notification capability sealing) all passed.
-- **Frontend:** `npm run lint` (`--max-warnings=0`), `npm run type-check` (`next typegen && tsc --noEmit`), and `npm run build` all passed cleanly across all routes including `/messages`, `/messages/[id]`, `/notifications`, and `/notifications/settings`.
-- **Manual steps / Pending live verification:** Apply pending migrations (including `20261214000500_messaging_engine` and `20261215000100_notifications_engine`) to the target Neon PostgreSQL branch from `backend/` via `npm run db:migrate:deploy` and `npm run db:generate`. Live browser verification of Phase 6 messaging/Neon Realtime (`wss://`) delivery and Phase 7 live notifications, reminders, and browser Web Push delivery (with optional `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`) remains pending manual execution.
+- **Backend:** Verified `npm run db:validate`, `npm run lint` (`--max-warnings=0`), `npm run type-check`, `npm test` (12/12 passing tests across `backend/tests/*.test.ts` using isolated PGlite + mocked storage/push/realtime + EdDSA JWTs, including `tests/admin-safety.test.ts` alongside Phases 1-7 tests), and `npm run build`.
+- **Frontend:** Verified `npm run lint` (`--max-warnings=0`), `npm run type-check` (`next typegen && tsc --noEmit`), and `npm run build` cleanly across all routes including `/guidelines`, `/safety`, and all `/admin/*` pages.
+- **Manual steps / Pending live verification:**
+  1. From `backend/`, apply pending migrations (`npm run db:migrate:deploy`), regenerate Prisma (`npm run db:generate`), and run `npm run admin:bootstrap -- --username <existing-onboarded-username>` once against the target Neon database.
+  2. Live end-to-end verification in a connected browser/environment of Phase 6 messaging & Neon Realtime (`wss://`), Phase 7 live notification workers/reminders/Web Push, and Phase 8 live administrative flows against Neon remains pending for Phase 9.
+
+## Phase 9A — Repository and Ponytail audit
+
+- Recorded the full-tree baseline and preserved the existing uncommitted Phase 8 work, including the pending migration and new routes.
+- Reviewed source and route inventories, package manifests, migration/schema constraints, tests, public assets, authentication, provider integrations, and the absence of existing GitHub workflows.
+- Files changed: PONYTAIL_AUDIT.md, PRODUCTION_AUDIT.md, PROGRESS.md.
+- Confirmed historical exposure and the staff-assurance launch gate. No live credentials were displayed, rotated, or written. Confirmed worker, privilege-concurrency, cache, realtime scope, and configuration defects are tracked in the production audit.
+- Validation: Git history and direct imports checked. npm advisory queries require network access. No live tests performed.
+- Remaining: safe simplifications and implementation of the documented fixes. Exact next checkpoint: 9B.
+
+## Phase 9B — Simplification and cleanup
+
+- Removed two unused font packages and the S3 presigner, an unused notification type list and a push endpoint helper. Shared API media URL resolution and bearer parsing.
+- Files changed: package manifests and lockfiles, frontend API/media routes and push client, backend Neon verifier and notification validation.
+- Validation: traced all assets to their landing imports. Initial advisory scan found zero frontend reports and flagged the backend Prisma CLI dependency chain for Effect.
+- Remaining: implementation and regression verification. Exact next checkpoint: 9C.
+
+## Phase 9C — Security and reliability hardening
+
+- Fenced notification event and reminder claims, made durable notification completion atomic, and isolated Web Push after commit. Added a grouping lock, sanitized worker errors and removed expired report snapshots through the existing retention worker.
+- Serialized staff account mutations and bootstrap, guarded full suspension and demotion of the final active SUPER_ADMIN, and checked staff account changes in their transaction. Explicitly skipped provider MFA enrollment because managed Neon Auth does not expose verified two-factor assurance.
+- Enforced Bearer-mediated private club images, current-access realtime SQL, Authorization variance and no-store for API responses. Tightened safe return paths, production environment validation, proxy configuration, timeouts and readiness.
+- Files changed: backend auth, admin, moderation, notifications, community media, Realtime, HTTP/startup and configuration modules. Frontend proxy, Next config, auth return handling, club components and authorized media rendering.
+- Validation: the first post-change isolated backend regression run passed 12/12. Provider delivery and Neon concurrency remain unverified.
+- Remaining: browser compatibility and final regression coverage. Exact next checkpoint: 9D.
+
+## Phase 9D — Performance and product refinement
+
+- Used targeted refinement with existing Tailwind tokens and photography. Kept design variance at 6, motion intensity at 3 and visual density at 4. Compacted public mobile navigation, fixed section links on secondary pages, added a skip link and focus return, and raised the mobile theme button target.
+- Kept one service worker with offline navigation fallback and no application response cache. Added branded PNG icons, manifest, public canonicals, WebSite JSON-LD, robots directives and a bounded public catalogue sitemap.
+- Reviewed list pagination, relation selection, pool timeouts and index patterns. No production query plans or performance claims. Removed Realtime initial-snapshot suppression to close a missed-update gap.
+- Files changed: public navigation, theme control, root and public page metadata, manifest, icons, robots, sitemap, service worker and browser realtime client.
+- Validation: checked route visibility inputs and image references. Browser widths and both themes scheduled for 9E. Provider-backed member/admin visual review remains open.
+- Remaining: browser and API regression coverage, CI and live verification plan. Exact next checkpoint: 9E.
+
+## Phase 9E. Regression tests, CI and provider probes
+
+- Added private image revocation, cache-policy, readiness and push failure regression assertions. Added Playwright public checks at six widths and both themes, keyboard checks, signed-out guard checks, offline coverage and opt-in staging sign-in smokes.
+- Added separate Node 24 frontend and backend CI jobs. They validate builds and tests without live configuration, deployments or migrations.
+- Files changed include .github/workflows/ci.yml, backend tests, frontend Playwright configuration and browser tests, and E2E_TEST_PLAN.md.
+- Read-only Neon checks passed for PostgreSQL and Phase 8 table presence, Auth JWKS, authenticated storage HEAD and initial WSS snapshots for three synthetic query scopes.
+- Credentials comparison confirmed the current database password and frontend cookie secret both match their historical values. No credential values were shown and no rotation was performed.
+- Remaining work includes authenticated staging flows, WSS changes, renewal and revocation, worker restart and actual uploads. Exact next checkpoint 9F.
+
+## Phase 9F. Production readiness and launch assessment
+
+- Published the deployment runbook, final production audit, release gates and operational handoff. Recorded identical before/after source measurement rules and checked the final tree for remaining simplifications.
+- Files changed include DEPLOYMENT.md, LAUNCH_CHECKLIST.md, PRODUCTION_AUDIT.md, PONYTAIL_AUDIT.md, README, project agent guidance and security, architecture, API and database references.
+- Backend passed Prisma validation, zero-warning lint, type-check, 12 isolated tests and the production build. The tests exercised 200 liveness, 200 readiness and 503 readiness. PGlite/pg emitted a concurrent client-query deprecation warning.
+- Frontend passed zero-warning lint, type-check, 3 unit tests, the production build, and 15 headless Edge checks. Captured landing screenshots at 360, 390, 430, 768, 1024 and 1440 px in light and dark and visually reviewed representative mobile, tablet and desktop captures. Authenticated and administrative pages remain unverified in a browser.
+- Final npm audits reported zero advisories for either app. Lockfile dry runs passed and the frontend installer reported a pre-existing Neon Auth peer-resolution warning. Git whitespace check passed. The GitHub workflow has not run remotely in this phase.
+- No new Phase 9 migration. Phase 8 schema presence was confirmed with a live read-only probe. No migrations, deployments, records, objects or actual environment values were changed.
+- Public launch NO-GO. Confirmed historical credential reuse, missing staff session assurance, unverified authenticated workflows and operational/privacy gates remain open.
+- Exact next checkpoint is Phase 10 launch-gate closure, starting with credential rotation and verified privileged session assurance before authenticated staging and recovery rehearsals.

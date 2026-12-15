@@ -1,6 +1,6 @@
-"use client";
+﻿"use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { List, X } from "@phosphor-icons/react";
 import { Brand } from "@/components/layout/brand";
@@ -9,12 +9,16 @@ import { buttonClasses } from "@/components/ui/button";
 import { Z_INDEX } from "@/lib/z-index";
 
 export function PublicNav() {
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        setOpen(false);
+        menuButton.current?.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -25,28 +29,28 @@ export function PublicNav() {
       style={{ zIndex: Z_INDEX.stickyHeader }}
       className="sticky top-0 border-b border-[var(--border)] bg-[var(--nav-backdrop)] backdrop-blur-md"
     >
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-14 max-w-7xl md:h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <Brand />
 
         <nav aria-label="Main navigation" className="hidden items-center gap-7 md:flex">
-          <a
-            href="#categories"
+          <Link
+            href="/#categories"
             className="text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
           >
             Activities
-          </a>
-          <a
-            href="#previews"
+          </Link>
+          <Link
+            href="/#previews"
             className="text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
           >
             Previews
-          </a>
-          <a
-            href="#how-it-works"
+          </Link>
+          <Link
+            href="/#how-it-works"
             className="text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
           >
             How it works
-          </a>
+          </Link>
         </nav>
 
         <div className="hidden items-center gap-2.5 md:flex">
@@ -62,6 +66,7 @@ export function PublicNav() {
         <div className="flex items-center gap-2 md:hidden">
           <ThemeToggle />
           <button
+            ref={menuButton}
             type="button"
             onClick={() => setOpen((prev) => !prev)}
             aria-expanded={open}
@@ -78,33 +83,33 @@ export function PublicNav() {
         </div>
       </div>
 
-      {open && (
-        <div
+      <div
+          hidden={!open}
           id="mobile-public-menu"
           className="border-t border-[var(--border)] bg-[var(--surface)] px-4 py-4 md:hidden"
         >
           <nav aria-label="Mobile navigation" className="grid gap-1">
-            <a
-              href="#categories"
+            <Link
+              href="/#categories"
               onClick={() => setOpen(false)}
               className="flex min-h-[44px] items-center rounded-xl px-3 text-[15px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
             >
               Activities
-            </a>
-            <a
-              href="#previews"
+            </Link>
+            <Link
+              href="/#previews"
               onClick={() => setOpen(false)}
               className="flex min-h-[44px] items-center rounded-xl px-3 text-[15px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
             >
               Previews
-            </a>
-            <a
-              href="#how-it-works"
+            </Link>
+            <Link
+              href="/#how-it-works"
               onClick={() => setOpen(false)}
               className="flex min-h-[44px] items-center rounded-xl px-3 text-[15px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
             >
               How it works
-            </a>
+            </Link>
             <div className="mt-3 grid grid-cols-2 gap-2.5 border-t border-[var(--border)] pt-3">
               <Link
                 href="/auth/login"
@@ -122,8 +127,7 @@ export function PublicNav() {
               </Link>
             </div>
           </nav>
-        </div>
-      )}
+      </div>
     </header>
   );
 }

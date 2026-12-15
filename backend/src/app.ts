@@ -12,6 +12,9 @@ import { experiencesRouter } from "./modules/experiences/experiences.routes.ts";
 import { messagingRouter } from "./modules/messaging/messaging.routes.ts";
 import type { PushDeliveryService } from "./modules/notifications/notifications.push.ts";
 import { notificationsRouter } from "./modules/notifications/notifications.routes.ts";
+import { moderationRouter } from "./modules/moderation/moderation.routes.ts";
+import { reportsRouter } from "./modules/reports/reports.routes.ts";
+import { adminRouter } from "./modules/admin/admin.routes.ts";
 import { participationRouter } from "./modules/participation/participation.routes.ts";
 import { accountRouter, publicUsersRouter } from "./modules/users/users.routes.ts";
 import type { RealtimeService } from "./lib/realtime.ts";
@@ -25,12 +28,14 @@ interface AppOptions {
   realtime?: RealtimeService;
   pushService?: PushDeliveryService;
   corsOrigins: string[];
+  trustLoopbackProxy?: boolean;
   logger: Logger;
   checkDatabase: () => Promise<boolean>;
 }
 
 export function createApp({
   corsOrigins,
+  trustLoopbackProxy,
   logger,
   checkDatabase,
   db,
@@ -41,6 +46,7 @@ export function createApp({
 }: AppOptions) {
   const app = express();
   app.disable("x-powered-by");
+  if (trustLoopbackProxy) app.set("trust proxy", "loopback");
 
   app.use(pinoHttp({
     logger,
@@ -59,10 +65,18 @@ export function createApp({
   }));
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(cors({ origin: corsOrigins }));
+  app.use((_req, res, next) => {
+    res.vary("Authorization");
+    res.set("Cache-Control", "private, no-store");
+    next();
+  });
   app.use(express.json({ limit: "100kb" }));
 
   app.use("/api/v1", createHealthRouter(checkDatabase));
   app.use("/api/v1", notificationsRouter(db, authUrl, realtime, pushService));
+  app.use("/api/v1", reportsRouter(db, authUrl));
+  app.use("/api/v1", moderationRouter(db, authUrl));
+  app.use("/api/v1", adminRouter(db, authUrl));
   app.use("/api/v1", messagingRouter(db, authUrl, storage, realtime));
   app.use("/api/v1", communitiesRouter(db, authUrl, storage));
   app.use("/api/v1", participationRouter(db, authUrl));

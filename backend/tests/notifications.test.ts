@@ -583,6 +583,22 @@ test("notifications engine enforces outbox idempotency, worker concurrency, retr
     assert.equal(badAfter.status, "FAILED");
     assert.equal(badAfter.attemptCount, 5);
 
+    const pushFailureEvent = await db.notificationEvent.create({
+      data: {
+        eventType: "ACCOUNT_ESSENTIAL_NOTICE",
+        payload: { recipientId: alice.id, noticeKey: "push-transport-failure" },
+        dedupKey: "push-transport-failure",
+      },
+    });
+    const pushFailure = await processPendingNotificationEvents(db, {
+      pushService: { ...mockPush, async send() { throw Error("Transport failed"); } },
+    });
+    assert.equal(pushFailure.processed, 1);
+    assert.equal(pushFailure.failed, 0);
+    const finishedEvent = await db.notificationEvent.findUniqueOrThrow({ where: { id: pushFailureEvent.id } });
+    assert.equal(finishedEvent.status, "PROCESSED");
+    assert.equal(await db.notification.count({ where: { dedupKey: `${pushFailureEvent.dedupKey}:${alice.id}` } }), 1);
+
     // Expired push subscription cleanup on 410/404
     expiredEndpoints.add(validEndpoint);
     await db.notificationEvent.create({

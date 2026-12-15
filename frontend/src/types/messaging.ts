@@ -98,6 +98,7 @@ export interface MessageItem {
   content: string | null;
   sender: PublicPersonSummary;
   isDeleted: boolean;
+  isModerated?: boolean;
   attachments: MessageAttachmentItem[];
   replyTo: MessageReplyPreview | null;
   createdAt: string;

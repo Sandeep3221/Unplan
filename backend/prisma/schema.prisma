@@ -12,7 +12,9 @@ datasource db {
 
 enum Role {
   USER
+  MODERATOR
   ADMIN
+  SUPER_ADMIN
 
   @@schema("public")
 }
@@ -156,6 +158,89 @@ enum NotificationType {
   NEW_EXPERIENCE_MESSAGE
   NEW_COMMUNITY_MESSAGE
   ACCOUNT_ESSENTIAL_NOTICE
+  ACCOUNT_RESTRICTED
+  ACCOUNT_REACTIVATED
+  CONTENT_MODERATED
+  APPEAL_UPDATED
+
+  @@schema("public")
+}
+
+enum ContentModerationStatus {
+  VISIBLE
+  HIDDEN
+
+  @@schema("public")
+}
+
+enum ReportTargetType {
+  USER
+  EXPERIENCE
+  COMMUNITY
+  COMMUNITY_POST
+  COMMUNITY_COMMENT
+  MESSAGE
+
+  @@schema("public")
+}
+
+enum ReportReason {
+  HARASSMENT
+  SPAM
+  FRAUD
+  UNSAFE_BEHAVIOR
+  INAPPROPRIATE_CONTENT
+  IMPERSONATION
+  PRIVACY_VIOLATION
+  OTHER
+
+  @@schema("public")
+}
+
+enum ReportStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+
+  @@schema("public")
+}
+
+enum ReportPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+
+  @@schema("public")
+}
+
+enum RestrictionType {
+  FULL_SUSPENSION
+  MESSAGING_RESTRICTION
+  HOSTING_RESTRICTION
+  COMMUNITY_RESTRICTION
+
+  @@schema("public")
+}
+
+enum ModerationActionType {
+  HIDE_CONTENT
+  RESTORE_CONTENT
+  RESTRICT_ACCOUNT
+  SUSPEND_ACCOUNT
+  REACTIVATE_ACCOUNT
+  DISMISS_REPORT
+
+  @@schema("public")
+}
+
+enum AppealStatus {
+  OPEN
+  IN_REVIEW
+  APPROVED
+  REJECTED
+  INFO_REQUESTED
 
   @@schema("public")
 }
@@ -219,10 +304,24 @@ model User {
   actedNotifications   Notification[]        @relation("NotificationActor")
   notificationPrefs    NotificationPreference[]
   pushSubscriptions    PushSubscription[]
-  createdAt          DateTime                @default(now())
-  updatedAt          DateTime                @updatedAt
+  reportsFiled         Report[]                @relation("ReportReporter")
+  reportsAgainstUser   Report[]                @relation("ReportTargetUser")
+  assignedReports      Report[]                @relation("ReportAssignee")
+  resolvedReports      Report[]                @relation("ReportResolver")
+  moderationActionsAct ModerationAction[]      @relation("ModerationActor")
+  moderationTargeted   ModerationAction[]      @relation("ModerationTargetUser")
+  accountRestrictions  AccountRestriction[]    @relation("RestrictedUser")
+  issuedRestrictions   AccountRestriction[]    @relation("RestrictionIssuer")
+  revokedRestrictions  AccountRestriction[]    @relation("RestrictionRevoker")
+  appealsSubmitted     ModerationAppeal[]      @relation("AppealAppellant")
+  appealsAssigned      ModerationAppeal[]      @relation("AppealReviewer")
+  appealsResolved      ModerationAppeal[]      @relation("AppealResolver")
+  adminAuditLogs       AdminAuditLog[]         @relation("AuditActor")
+  createdAt            DateTime                @default(now())
+  updatedAt            DateTime                @updatedAt
 
   @@index([locationId])
+  @@index([role, status])
   @@schema("public")
 }
 
@@ -234,11 +333,13 @@ model Location {
   country     String
   latitude    Float?
   longitude   Float?
+  isActive    Boolean      @default(true)
   users       User[]
   experiences Experience[]
   communities Community[]
 
   @@unique([name, district, state, country])
+  @@index([isActive, name])
   @@schema("public")
 }
 
@@ -298,17 +399,21 @@ model Experience {
   startsAt      DateTime?               @db.Timestamptz(3)
   endsAt        DateTime?               @db.Timestamptz(3)
   maxCapacity   Int?
-  joiningMethod JoiningMethod           @default(INSTANT)
-  requirements  String?                 @db.VarChar(500)
-  coverImage    ExperienceMedia?
-  participants  ExperienceParticipant[]
-  savedBy       SavedExperience[]
-  conversation  Conversation?
-  notifications Notification[]
-  reminders     ScheduledReminder[]
-  createdAt     DateTime                @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime                @updatedAt @db.Timestamptz(3)
-  publishedAt   DateTime?               @db.Timestamptz(3)
+  joiningMethod    JoiningMethod           @default(INSTANT)
+  requirements     String?                 @db.VarChar(500)
+  moderationStatus ContentModerationStatus @default(VISIBLE)
+  moderatedAt      DateTime?               @db.Timestamptz(3)
+  moderationReason String?                 @db.VarChar(300)
+  coverImage       ExperienceMedia?
+  participants     ExperienceParticipant[]
+  savedBy          SavedExperience[]
+  conversation     Conversation?
+  notifications    Notification[]
+  reminders        ScheduledReminder[]
+  reports          Report[]
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @db.Timestamptz(3)
+  publishedAt      DateTime?               @db.Timestamptz(3)
 
   @@index([status, startsAt])
   @@index([status, locationId, startsAt])
@@ -316,6 +421,7 @@ model Experience {
   @@index([hostId, status, updatedAt])
   @@index([status, publishedAt])
   @@index([communityId, status, startsAt])
+  @@index([moderationStatus, status, startsAt])
   @@schema("public")
 }
 
@@ -376,26 +482,31 @@ model Community {
   slug             String              @unique @db.VarChar(140)
   description      String              @db.VarChar(1500)
   guidelines       String?             @db.VarChar(1500)
-  visibility       CommunityVisibility @default(PUBLIC)
-  status           CommunityStatus     @default(ACTIVE)
-  avatarStorageKey String?             @unique
-  avatarMimeType   String?             @db.VarChar(64)
+  visibility       CommunityVisibility     @default(PUBLIC)
+  status           CommunityStatus         @default(ACTIVE)
+  moderationStatus ContentModerationStatus @default(VISIBLE)
+  moderatedAt      DateTime?               @db.Timestamptz(3)
+  moderationReason String?                 @db.VarChar(300)
+  avatarStorageKey String?                 @unique
+  avatarMimeType   String?                 @db.VarChar(64)
   avatarFileSize   Int?
-  coverStorageKey  String?             @unique
-  coverMimeType    String?             @db.VarChar(64)
+  coverStorageKey  String?                 @unique
+  coverMimeType    String?                 @db.VarChar(64)
   coverFileSize    Int?
   members          CommunityMember[]
   posts            CommunityPost[]
   experiences      Experience[]
   conversation     Conversation?
   notifications    Notification[]
-  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
-  updatedAt        DateTime            @updatedAt @db.Timestamptz(3)
+  reports          Report[]
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @db.Timestamptz(3)
 
   @@index([status, visibility, updatedAt])
   @@index([status, locationId, updatedAt])
   @@index([status, categoryId, updatedAt])
   @@index([ownerId, status])
+  @@index([moderationStatus, status])
   @@schema("public")
 }
 
@@ -427,17 +538,22 @@ model CommunityPost {
   authorId    String                 @db.Uuid
   author      User                   @relation(fields: [authorId], references: [id], onDelete: Cascade)
   content     String                 @db.VarChar(2000)
-  type        CommunityPostType      @default(DISCUSSION)
-  isPinned    Boolean                @default(false)
-  media       CommunityPostMedia?
-  likes       CommunityPostLike[]
-  comments    CommunityPostComment[]
-  notifications Notification[]
-  createdAt   DateTime               @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime               @updatedAt @db.Timestamptz(3)
+  type             CommunityPostType       @default(DISCUSSION)
+  isPinned         Boolean                 @default(false)
+  moderationStatus ContentModerationStatus @default(VISIBLE)
+  moderatedAt      DateTime?               @db.Timestamptz(3)
+  moderationReason String?                 @db.VarChar(300)
+  media            CommunityPostMedia?
+  likes            CommunityPostLike[]
+  comments         CommunityPostComment[]
+  notifications    Notification[]
+  reports          Report[]
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @db.Timestamptz(3)
 
   @@index([communityId, isPinned, createdAt])
   @@index([authorId, createdAt])
+  @@index([communityId, moderationStatus, createdAt])
   @@schema("public")
 }
 
@@ -466,17 +582,22 @@ model CommunityPostLike {
 }
 
 model CommunityPostComment {
-  id        String        @id @default(uuid()) @db.Uuid
-  postId    String        @db.Uuid
-  post      CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
-  authorId  String        @db.Uuid
-  author    User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  content   String        @db.VarChar(500)
-  createdAt DateTime      @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+  id               String                  @id @default(uuid()) @db.Uuid
+  postId           String                  @db.Uuid
+  post             CommunityPost           @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId         String                  @db.Uuid
+  author           User                    @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  content          String                  @db.VarChar(500)
+  moderationStatus ContentModerationStatus @default(VISIBLE)
+  moderatedAt      DateTime?               @db.Timestamptz(3)
+  moderationReason String?                 @db.VarChar(300)
+  reports          Report[]
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @db.Timestamptz(3)
 
   @@index([postId, createdAt])
   @@index([authorId])
+  @@index([postId, moderationStatus, createdAt])
   @@schema("public")
 }
 
@@ -541,6 +662,9 @@ model Message {
   createdAt        DateTime            @default(now()) @db.Timestamptz(3)
   editedAt         DateTime?           @db.Timestamptz(3)
   deletedAt        DateTime?           @db.Timestamptz(3)
+  moderatedAt      DateTime?           @db.Timestamptz(3)
+  moderationReason String?             @db.VarChar(300)
+  reports          Report[]
 
   @@unique([conversationId, seq])
   @@unique([conversationId, senderId, clientMutationId])
@@ -678,5 +802,144 @@ model PushSubscription {
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([userId, createdAt])
+  @@schema("public")
+}
+
+model Report {
+  id                  String                @id @default(uuid()) @db.Uuid
+  reporterId          String                @db.Uuid
+  reporter            User                  @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetType          ReportTargetType
+  targetRef           String                @db.VarChar(80)
+  targetUserId        String?               @db.Uuid
+  targetUser          User?                 @relation("ReportTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetExperienceId  String?               @db.Uuid
+  targetExperience    Experience?           @relation(fields: [targetExperienceId], references: [id], onDelete: SetNull)
+  targetCommunityId   String?               @db.Uuid
+  targetCommunity     Community?            @relation(fields: [targetCommunityId], references: [id], onDelete: SetNull)
+  targetPostId        String?               @db.Uuid
+  targetPost          CommunityPost?        @relation(fields: [targetPostId], references: [id], onDelete: SetNull)
+  targetCommentId     String?               @db.Uuid
+  targetComment       CommunityPostComment? @relation(fields: [targetCommentId], references: [id], onDelete: SetNull)
+  targetMessageId     String?               @db.Uuid
+  targetMessage       Message?              @relation(fields: [targetMessageId], references: [id], onDelete: SetNull)
+  reason              ReportReason
+  explanation         String?               @db.VarChar(1000)
+  evidenceSnapshot    Json?
+  evidenceExpiresAt   DateTime?             @db.Timestamptz(3)
+  status              ReportStatus          @default(OPEN)
+  priority            ReportPriority        @default(MEDIUM)
+  assignedModeratorId String?               @db.Uuid
+  assignedModerator   User?                 @relation("ReportAssignee", fields: [assignedModeratorId], references: [id], onDelete: SetNull)
+  internalNotes       String?               @db.VarChar(2000)
+  resolutionNote      String?               @db.VarChar(500)
+  resolvedById        String?               @db.Uuid
+  resolvedBy          User?                 @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedAt          DateTime?             @db.Timestamptz(3)
+  moderationActions   ModerationAction[]
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@index([status, priority, createdAt])
+  @@index([assignedModeratorId, status, createdAt])
+  @@index([targetType, targetRef, createdAt])
+  @@index([reporterId, createdAt])
+  @@index([evidenceExpiresAt])
+  @@schema("public")
+}
+
+model ModerationAction {
+  id                   String               @id @default(uuid()) @db.Uuid
+  actorId              String               @db.Uuid
+  actor                User                 @relation("ModerationActor", fields: [actorId], references: [id], onDelete: Restrict)
+  targetType           ReportTargetType
+  targetRef            String               @db.VarChar(80)
+  targetUserId         String?              @db.Uuid
+  targetUser           User?                @relation("ModerationTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  actionType           ModerationActionType
+  reason               String               @db.VarChar(500)
+  internalNote         String?              @db.VarChar(1000)
+  previousState        Json?
+  resultingState       Json?
+  restrictionExpiresAt DateTime?            @db.Timestamptz(3)
+  reportId             String?              @db.Uuid
+  report               Report?              @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  accountRestrictions  AccountRestriction[]
+  appeals              ModerationAppeal[]
+  createdAt            DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@index([targetType, targetRef, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([reportId])
+  @@schema("public")
+}
+
+model AccountRestriction {
+  id                 String           @id @default(uuid()) @db.Uuid
+  userId             String           @db.Uuid
+  user               User             @relation("RestrictedUser", fields: [userId], references: [id], onDelete: Cascade)
+  type               RestrictionType
+  reason             String           @db.VarChar(500)
+  issuedById         String           @db.Uuid
+  issuedBy           User             @relation("RestrictionIssuer", fields: [issuedById], references: [id], onDelete: Restrict)
+  effectiveAt        DateTime         @default(now()) @db.Timestamptz(3)
+  expiresAt          DateTime?        @db.Timestamptz(3)
+  revokedAt          DateTime?        @db.Timestamptz(3)
+  revokedById        String?          @db.Uuid
+  revokedBy          User?            @relation("RestrictionRevoker", fields: [revokedById], references: [id], onDelete: SetNull)
+  revocationReason   String?          @db.VarChar(500)
+  moderationActionId String           @db.Uuid
+  moderationAction   ModerationAction @relation(fields: [moderationActionId], references: [id], onDelete: Cascade)
+  appeals            ModerationAppeal[]
+  createdAt          DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([userId, type, revokedAt, expiresAt])
+  @@index([userId, createdAt])
+  @@schema("public")
+}
+
+model ModerationAppeal {
+  id                 String              @id @default(uuid()) @db.Uuid
+  appellantId        String              @db.Uuid
+  appellant          User                @relation("AppealAppellant", fields: [appellantId], references: [id], onDelete: Cascade)
+  moderationActionId String              @db.Uuid
+  moderationAction   ModerationAction    @relation(fields: [moderationActionId], references: [id], onDelete: Cascade)
+  restrictionId      String?             @db.Uuid
+  restriction        AccountRestriction? @relation(fields: [restrictionId], references: [id], onDelete: SetNull)
+  explanation        String              @db.VarChar(1500)
+  additionalInfo     String?             @db.VarChar(1500)
+  status             AppealStatus        @default(OPEN)
+  assignedReviewerId String?             @db.Uuid
+  assignedReviewer   User?               @relation("AppealReviewer", fields: [assignedReviewerId], references: [id], onDelete: SetNull)
+  resolutionNote     String?             @db.VarChar(1000)
+  resolvedById       String?             @db.Uuid
+  resolvedBy         User?               @relation("AppealResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolvedAt         DateTime?           @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@index([appellantId, createdAt])
+  @@index([moderationActionId])
+  @@schema("public")
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String   @db.Uuid
+  actor      User     @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  action     String   @db.VarChar(80)
+  targetType String   @db.VarChar(60)
+  targetRef  String   @db.VarChar(120)
+  metadata   Json?
+  requestId  String?  @db.VarChar(120)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([targetType, targetRef, createdAt])
+  @@index([createdAt])
   @@schema("public")
 }

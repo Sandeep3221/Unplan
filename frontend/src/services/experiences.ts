@@ -1,4 +1,4 @@
-import { apiBaseUrl } from "@/lib/api";
+﻿import { apiBaseUrl, apiRootUrl } from "@/lib/api";
 import { authClient } from "@/lib/auth/client";
 import type {
   CategoryOption,
@@ -19,15 +19,7 @@ import type {
   SavedExperiencesResponse,
 } from "@/types/experience";
 
-function apiRootUrl(): string {
-  return apiBaseUrl.replace(/\/api\/v1\/?$/, "");
-}
-
-export function resolveApiMediaUrl(path: string | null | undefined): string | null {
-  if (!path) return null;
-  if (/^https?:\/\//i.test(path)) return path;
-  return apiRootUrl() + (path.startsWith("/") ? path : `/${path}`);
-}
+export { resolveApiMediaUrl } from "@/lib/api";
 
 export async function getBearerToken(): Promise<string> {
   const { data, error } = await authClient.token();
@@ -341,7 +333,7 @@ export function removeParticipant(
 
 export async function fetchAuthorizedApiBlobUrl(apiPath: string): Promise<string> {
   const token = await getBearerToken();
-  const resolved = apiPath.startsWith("/api/v1") ? apiRootUrl() + apiPath : apiBaseUrl + apiPath;
+  const resolved = apiPath.startsWith("/api/v1") ? apiRootUrl + apiPath : apiBaseUrl + apiPath;
   const response = await fetch(resolved, {
     cache: "no-store",
     credentials: "omit",

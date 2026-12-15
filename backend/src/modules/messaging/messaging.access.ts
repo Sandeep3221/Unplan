@@ -12,10 +12,13 @@ export const conversationAccessInclude = {
       title: true,
       hostId: true,
       status: true,
+      moderationStatus: true,
       startsAt: true,
       endsAt: true,
       coverImage: { select: { id: true } },
-      community: { select: { id: true, slug: true, name: true, visibility: true, status: true } },
+      community: {
+        select: { id: true, slug: true, name: true, visibility: true, status: true, moderationStatus: true },
+      },
     },
   },
   community: {
@@ -25,6 +28,7 @@ export const conversationAccessInclude = {
       name: true,
       visibility: true,
       status: true,
+      moderationStatus: true,
       avatarStorageKey: true,
       coverStorageKey: true,
     },
@@ -126,6 +130,15 @@ export async function evaluateConversationAccess(
       }
     }
 
+    if (otherMember && otherMember.user.status !== "ACTIVE") {
+      return {
+        conversation,
+        canWrite: false,
+        readOnlyReason: "This account is currently unavailable for messaging.",
+        otherDirectUserId: otherUserId,
+      };
+    }
+
     if (conversation.directRequestStatus === "DECLINED") {
       return {
         conversation,
@@ -157,7 +170,12 @@ export async function evaluateConversationAccess(
 
   if (conversation.type === "EXPERIENCE") {
     const exp = conversation.experience;
-    if (!exp || exp.status === "DRAFT") {
+    if (
+      !exp ||
+      exp.status === "DRAFT" ||
+      exp.moderationStatus === "HIDDEN" ||
+      exp.community?.moderationStatus === "HIDDEN"
+    ) {
       throw new AppError(404, "CONVERSATION_NOT_FOUND", "Conversation not found.");
     }
 
@@ -221,7 +239,7 @@ export async function evaluateConversationAccess(
 
   // COMMUNITY conversation
   const comm = conversation.community;
-  if (!comm) {
+  if (!comm || comm.moderationStatus === "HIDDEN") {
     throw new AppError(404, "CONVERSATION_NOT_FOUND", "Conversation not found.");
   }
 

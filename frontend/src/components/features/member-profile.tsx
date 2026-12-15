@@ -172,6 +172,32 @@ export function MemberProfile({
           </Link>
         </section>
 
+        <section className="flex flex-wrap items-center justify-between gap-3 py-6">
+          <div>
+            <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+              Trust & safety
+            </h2>
+            <p className="mt-1 text-sm text-[var(--ink-secondary)]">
+              View restrictions, appeals, report status, and community safety guidelines.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/safety"
+              className={buttonClasses({ variant: "secondary", size: "sm" })}
+            >
+              <ShieldWarning className="h-4 w-4" weight="regular" aria-hidden="true" />
+              <span>Safety & appeals</span>
+            </Link>
+            <Link
+              href="/guidelines"
+              className={buttonClasses({ variant: "ghost", size: "sm" })}
+            >
+              <span>Guidelines</span>
+            </Link>
+          </div>
+        </section>
+
         <section className="grid gap-3 py-6">
           <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--ink-muted)]">
             Blocked accounts

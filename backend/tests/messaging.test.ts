@@ -858,7 +858,7 @@ test("Neon Realtime server service seals conversation and inbox capabilities", a
   const convId = "11111111-1111-4111-8111-111111111111";
   const userId = "22222222-2222-4222-8222-222222222222";
 
-  const convSealed = await service.sealConversationSignal(convId);
+  const convSealed = await service.sealConversationSignal(convId, userId);
   const inboxSealed = await service.sealInboxSignal(userId);
 
   assert.ok(typeof convSealed.capability === "string" && convSealed.capability.length > 20);

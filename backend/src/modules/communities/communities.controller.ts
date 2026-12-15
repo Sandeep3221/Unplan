@@ -75,7 +75,7 @@ export function createCommunitiesController(db?: PrismaClient, storage?: ObjectS
         const query = communityListQuery.parse(req.query);
         const viewerId = optionalUserId(res);
         const result = await listCommunities(dbRequired(db), query, viewerId);
-        res.setHeader("Cache-Control", viewerId ? "private, no-store" : "public, max-age=30");
+        res.setHeader("Cache-Control", "private, no-store");
         sendSuccess(res, result);
       } catch (error) {
         next(error);
@@ -179,10 +179,10 @@ export function createCommunitiesController(db?: PrismaClient, storage?: ObjectS
     async getAvatar(req: Request, res: Response, next: NextFunction) {
       try {
         const { id } = communityIdParam.parse(req.params);
-        const image = await getCommunityImage(dbRequired(db), id, "avatar", storage);
+        const image = await getCommunityImage(dbRequired(db), id, "avatar", storage, optionalUserId(res));
         res.set({
           "Content-Type": image.mimeType,
-          "Cache-Control": "public, max-age=120",
+          "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff",
         });
         res.send(image.body);
@@ -232,10 +232,10 @@ export function createCommunitiesController(db?: PrismaClient, storage?: ObjectS
     async getCover(req: Request, res: Response, next: NextFunction) {
       try {
         const { id } = communityIdParam.parse(req.params);
-        const image = await getCommunityImage(dbRequired(db), id, "cover", storage);
+        const image = await getCommunityImage(dbRequired(db), id, "cover", storage, optionalUserId(res));
         res.set({
           "Content-Type": image.mimeType,
-          "Cache-Control": "public, max-age=120",
+          "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff",
         });
         res.send(image.body);

@@ -3,15 +3,8 @@ import { notFound } from "next/navigation";
 import { ExperienceDetailContent } from "@/components/features/experience-detail-content";
 import { PublicNav } from "@/components/features/landing/public-nav";
 import { Brand } from "@/components/layout/brand";
-import { apiBaseUrl } from "@/lib/api";
+import { apiBaseUrl, resolveApiMediaUrl } from "@/lib/api";
 import type { PublicExperience } from "@/types/experience";
-
-function resolveCover(path: string | null | undefined): string | null {
-  if (!path) return null;
-  if (/^https?:\/\//i.test(path)) return path;
-  const root = apiBaseUrl.replace(/\/api\/v1\/?$/, "");
-  return root + (path.startsWith("/") ? path : `/${path}`);
-}
 
 async function fetchPublicExperience(slug: string): Promise<PublicExperience | null> {
   try {
@@ -35,19 +28,22 @@ export async function generateMetadata({
   const exp = await fetchPublicExperience(slug);
   if (!exp) {
     return {
-      title: "Experience not found - Unplan",
+      title: "Experience not found - Unplan", robots: { index: false },
     };
   }
-  const coverUrl = resolveCover(exp.coverImage?.url);
+  const coverUrl = resolveApiMediaUrl(exp.coverImage?.url);
   const title = `${exp.title || "Local experience"} - Unplan`;
   const description =
     exp.description?.slice(0, 155) ||
     `Join a local ${exp.category?.name ?? "activity"} in ${exp.location?.name ?? "North Bengal"} on Unplan.`;
 
+  if (exp.status !== "PUBLISHED" || exp.community?.visibility === "PRIVATE") return { title, description, robots: { index: false } };
   return {
     title,
     description,
+    alternates: { canonical: "/experiences/" + encodeURIComponent(exp.slug) },
     openGraph: {
+      url: "/experiences/" + encodeURIComponent(exp.slug),
       title,
       description,
       ...(coverUrl ? { images: [{ url: coverUrl }] } : {}),

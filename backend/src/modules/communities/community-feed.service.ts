@@ -7,6 +7,7 @@ import { AppError } from "../../lib/http-error.ts";
 import { processCoverImage } from "../../lib/image.ts";
 import { buildCommunityPostMediaKey, type ObjectStorage } from "../../lib/storage.ts";
 import { recordNotificationEvent } from "../notifications/notifications.events.ts";
+import { assertNoActiveRestriction } from "../moderation/restrictions.ts";
 import type {
   CommentsListQuery,
   CreateCommentInput,
@@ -18,7 +19,12 @@ import type {
 const postInclude = {
   author: { select: { id: true, username: true, displayName: true, profileImageUrl: true } },
   media: { select: { id: true, storageKey: true, mimeType: true, fileSize: true } },
-  _count: { select: { likes: true, comments: true } },
+  _count: {
+    select: {
+      likes: true,
+      comments: { where: { moderationStatus: "VISIBLE" } },
+    },
+  },
 } as const;
 
 type PostRow = Prisma.CommunityPostGetPayload<{ include: typeof postInclude }>;
@@ -91,9 +97,11 @@ async function getCommunityAndViewerRole(
 ) {
   const community = await db.community.findUnique({
     where: { id: communityId },
-    select: { id: true, ownerId: true, visibility: true, status: true },
+    select: { id: true, ownerId: true, visibility: true, status: true, moderationStatus: true },
   });
-  if (!community) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+  if (!community || community.moderationStatus === "HIDDEN") {
+    throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+  }
 
   const membership = userId
     ? await db.communityMember.findUnique({
@@ -138,7 +146,7 @@ export async function listCommunityPosts(
     );
   }
 
-  const where = { communityId };
+  const where = { communityId, moderationStatus: "VISIBLE" as const };
   const skip = (query.page - 1) * query.limit;
 
   const [total, rows] = await db.$transaction([
@@ -201,6 +209,7 @@ export async function createCommunityPost(
   authorId: string,
   input: CreatePostInput
 ) {
+  await assertNoActiveRestriction(db, authorId, "COMMUNITY_RESTRICTION", "publish community posts");
   const { community, viewerRole } = await getCommunityAndViewerRole(db, communityId, authorId);
   assertCanContribute(community, viewerRole);
 
@@ -256,7 +265,7 @@ export async function updateCommunityPost(
     where: { id: postId },
     include: postInclude,
   });
-  if (!existing || existing.communityId !== communityId) {
+  if (!existing || existing.communityId !== communityId || existing.moderationStatus === "HIDDEN") {
     throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
   }
 
@@ -326,24 +335,29 @@ export async function deleteCommunityPost(
   const { community, viewerRole } = await getCommunityAndViewerRole(db, communityId, actorId);
   assertCanContribute(community, viewerRole);
 
-  const existing = await db.communityPost.findUnique({
-    where: { id: postId },
-    select: {
-      id: true,
-      communityId: true,
-      authorId: true,
-      media: { select: { storageKey: true } },
-    },
+  const existing = await db.$transaction(async (tx) => {
+    await tx.$queryRaw `SELECT id FROM "public"."CommunityPost" WHERE id = ${postId}::uuid FOR UPDATE`;
+    const existing = await tx.communityPost.findUnique({
+      where: { id: postId },
+      select: {
+        id: true,
+        communityId: true,
+        authorId: true,
+        moderationStatus: true,
+        media: { select: { storageKey: true } },
+      },
+    });
+    if (!existing || existing.communityId !== communityId || existing.moderationStatus === "HIDDEN") {
+      throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
+    }
+
+    if (!canDeletePost(actorId, viewerRole, community.ownerId, existing.authorId)) {
+      throw new AppError(403, "FORBIDDEN", "You do not have permission to delete this post.");
+    }
+
+    await tx.communityPost.delete({ where: { id: postId } });
+    return existing;
   });
-  if (!existing || existing.communityId !== communityId) {
-    throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
-  }
-
-  if (!canDeletePost(actorId, viewerRole, community.ownerId, existing.authorId)) {
-    throw new AppError(403, "FORBIDDEN", "You do not have permission to delete this post.");
-  }
-
-  await db.communityPost.delete({ where: { id: postId } });
 
   if (existing.media?.storageKey && storage) {
     try {
@@ -373,9 +387,15 @@ export async function uploadPostMedia(
 
   const existing = await db.communityPost.findUnique({
     where: { id: postId },
-    select: { id: true, communityId: true, authorId: true, media: { select: { storageKey: true } } },
+    select: {
+      id: true,
+      communityId: true,
+      authorId: true,
+      moderationStatus: true,
+      media: { select: { storageKey: true } },
+    },
   });
-  if (!existing || existing.communityId !== communityId) {
+  if (!existing || existing.communityId !== communityId || existing.moderationStatus === "HIDDEN") {
     throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
   }
   if (existing.authorId !== actorId) {
@@ -391,12 +411,16 @@ export async function uploadPostMedia(
 
   try {
     updatedRow = await db.$transaction(async (tx) => {
+      await tx.$queryRaw `SELECT id FROM "public"."CommunityPost" WHERE id = ${postId}::uuid FOR UPDATE`;
       const current = await tx.communityPost.findUnique({
         where: { id: postId },
         include: { media: { select: { storageKey: true } } },
       });
       if (!current || current.communityId !== communityId || current.authorId !== actorId) {
         throw new AppError(403, "FORBIDDEN", "Only the post author can attach a photo.");
+      }
+      if (current.moderationStatus === "HIDDEN") {
+        throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
       }
       previousKey = current.media?.storageKey;
 
@@ -466,10 +490,11 @@ export async function getPostMedia(
     where: { id: postId },
     select: {
       communityId: true,
+      moderationStatus: true,
       media: { select: { storageKey: true, mimeType: true } },
     },
   });
-  if (!post || post.communityId !== communityId || !post.media) {
+  if (!post || post.communityId !== communityId || post.moderationStatus === "HIDDEN" || !post.media) {
     throw new AppError(404, "IMAGE_NOT_FOUND", "Post image not found.");
   }
 
@@ -490,14 +515,15 @@ export async function likeCommunityPost(
   postId: string,
   userId: string
 ) {
+  await assertNoActiveRestriction(db, userId, "COMMUNITY_RESTRICTION", "interact with community posts");
   const { community, viewerRole } = await getCommunityAndViewerRole(db, communityId, userId);
   assertCanContribute(community, viewerRole);
 
   const post = await db.communityPost.findUnique({
     where: { id: postId },
-    select: { id: true, communityId: true, authorId: true },
+    select: { id: true, communityId: true, authorId: true, moderationStatus: true },
   });
-  if (!post || post.communityId !== communityId) {
+  if (!post || post.communityId !== communityId || post.moderationStatus === "HIDDEN") {
     throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
   }
 
@@ -564,13 +590,13 @@ export async function listPostComments(
 
   const post = await db.communityPost.findUnique({
     where: { id: postId },
-    select: { id: true, communityId: true },
+    select: { id: true, communityId: true, moderationStatus: true },
   });
-  if (!post || post.communityId !== communityId) {
+  if (!post || post.communityId !== communityId || post.moderationStatus === "HIDDEN") {
     throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
   }
 
-  const where = { postId };
+  const where = { postId, moderationStatus: "VISIBLE" as const };
   const skip = (query.page - 1) * query.limit;
 
   const [total, rows] = await db.$transaction([
@@ -626,14 +652,15 @@ export async function createPostComment(
   authorId: string,
   input: CreateCommentInput
 ) {
+  await assertNoActiveRestriction(db, authorId, "COMMUNITY_RESTRICTION", "comment in communities");
   const { community, viewerRole } = await getCommunityAndViewerRole(db, communityId, authorId);
   assertCanContribute(community, viewerRole);
 
   const post = await db.communityPost.findUnique({
     where: { id: postId },
-    select: { id: true, communityId: true, authorId: true },
+    select: { id: true, communityId: true, authorId: true, moderationStatus: true },
   });
-  if (!post || post.communityId !== communityId) {
+  if (!post || post.communityId !== communityId || post.moderationStatus === "HIDDEN") {
     throw new AppError(404, "POST_NOT_FOUND", "Post not found.");
   }
 
@@ -693,10 +720,16 @@ export async function deletePostComment(
       id: true,
       authorId: true,
       postId: true,
+      moderationStatus: true,
       post: { select: { communityId: true } },
     },
   });
-  if (!comment || comment.postId !== postId || comment.post.communityId !== communityId) {
+  if (
+    !comment ||
+    comment.postId !== postId ||
+    comment.post.communityId !== communityId ||
+    comment.moderationStatus === "HIDDEN"
+  ) {
     throw new AppError(404, "COMMENT_NOT_FOUND", "Comment not found.");
   }
 

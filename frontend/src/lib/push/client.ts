@@ -3,7 +3,6 @@
 import { deletePushSubscription, registerPushSubscription } from "@/services/notifications";
 import type { PushSubscriptionItem } from "@/types/notifications";
 
-export type BrowserPushSupport = "supported" | "unsupported";
 export type BrowserPermissionState = NotificationPermission | "unsupported";
 
 export function isPushSupported(): boolean {
@@ -49,14 +48,6 @@ function defaultDeviceLabel(): string {
   if (/Mac/i.test(ua)) return "Mac browser";
   if (/Windows/i.test(ua)) return "Windows browser";
   return "Web browser";
-}
-
-export async function getActiveBrowserPushEndpoint(): Promise<string | null> {
-  if (!isPushSupported()) return null;
-  const reg = await navigator.serviceWorker.getRegistration("/sw.js");
-  if (!reg) return null;
-  const sub = await reg.pushManager.getSubscription();
-  return sub?.endpoint ?? null;
 }
 
 export async function enableDevicePush(

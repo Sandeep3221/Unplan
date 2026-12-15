@@ -90,7 +90,6 @@ export function subscribeRealtimeSignal<Row>({
   let unsubUpdate: (() => void) | null = null;
   let unsubState: (() => void) | null = null;
   let wasLive = false;
-  let sawInitialRows = false;
   let reconnectAttempt = 0;
   let signalInFlight = false;
   let signalQueued = false;
@@ -159,7 +158,6 @@ export function subscribeRealtimeSignal<Row>({
     unsubState = null;
     subscription?.unsubscribe();
     subscription = null;
-    sawInitialRows = false;
   }
 
   function scheduleReconnect() {
@@ -206,12 +204,8 @@ export function subscribeRealtimeSignal<Row>({
       const sub = client.subscribe<Row>(sealed, { materialize: false });
       subscription = sub;
 
-      unsubUpdate = sub.onUpdate((update) => {
+      unsubUpdate = sub.onUpdate(() => {
         if (disposed) return;
-        if (update.type === "rows" && !sawInitialRows) {
-          sawInitialRows = true;
-          return;
-        }
         void runSignal();
       });
 

@@ -409,6 +409,20 @@ test("communities engine enforces membership roles, private isolation, feed perm
     const futureStart = new Date(Date.now() + 86_400_000).toISOString();
     const futureEnd = new Date(Date.now() + 90_000_000).toISOString();
 
+    const clubCoverUrl = `${apiBase}/communities/${privComm.id}/cover`;
+    const clubCover = new FormData();
+    clubCover.append("image", new Blob([new Uint8Array(pngBuf)], { type: "image/png" }), "cover.png");
+    const uploadedClubCover = await fetch(clubCoverUrl, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${owner.token}` },
+      body: clubCover,
+    });
+    assert.equal(uploadedClubCover.status, 200);
+    assert.equal((await fetch(clubCoverUrl)).status, 404);
+    const memberClubCover = await fetch(clubCoverUrl, { headers: { Authorization: `Bearer ${member.token}` } });
+    assert.equal(memberClubCover.status, 200);
+    assert.match(memberClubCover.headers.get("cache-control") ?? "", /no-store/);
+
     // Ordinary member CANNOT host an experience for a community
     assert.equal(
       (await fetch(`${apiBase}/experiences`, {
@@ -544,6 +558,15 @@ test("communities engine enforces membership roles, private isolation, feed perm
       200
     );
 
+    const memberRow = await db.communityMember.findUniqueOrThrow({
+      where: { communityId_userId: { communityId: privComm.id, userId: member.id } },
+    });
+    const removed = await fetch(`${apiBase}/communities/${privComm.id}/members/${memberRow.id}/remove`, {
+      method: "POST", headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    assert.equal(removed.status, 200);
+    assert.equal((await fetch(clubCoverUrl, { headers: { Authorization: `Bearer ${member.token}` } })).status, 404);
+
     // 5. Archiving blocks mutations while preserving historical reads
     assert.equal(
       (await fetch(`${apiBase}/communities/${privComm.id}/archive`, {
@@ -571,7 +594,7 @@ test("communities engine enforces membership roles, private isolation, feed perm
     // Authorized member can still read archived feed & details
     assert.equal(
       (await fetch(`${apiBase}/communities/${privComm.id}/posts`, {
-        headers: { Authorization: `Bearer ${member.token}` },
+        headers: { Authorization: `Bearer ${owner.token}` },
       })).status,
       200
     );

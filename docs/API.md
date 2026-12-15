@@ -130,3 +130,36 @@ All notification, preference, realtime, and push-subscription endpoints require 
 | `GET /api/v1/account/realtime/notifications` | Return Neon Realtime descriptor for the caller's notification signal (`enabled: false` when Realtime is unconfigured). |
 | `POST /api/v1/account/push-subscriptions` | Register or update a browser Web Push subscription (`endpoint`, `keys.p256dh`, `keys.auth`, optional `deviceLabel`), enforcing HTTPS allowlisted push-service hostnames to prevent SSRF (`201`). |
 | `DELETE /api/v1/account/push-subscriptions/:id` | Recipient-only removal of a registered device push subscription. |
+
+## Trust, Safety, Reporting & Appeals
+
+Member reporting requires an active, onboarded account. Account restrictions and appeal endpoints (`GET /api/v1/account/restrictions`, `GET /api/v1/account/appeals`, `POST /api/v1/account/appeals`, `POST /api/v1/account/appeals/:id/info`) intentionally allow authenticated `SUSPENDED` users via `requireAuthenticatedUser`.
+
+| Endpoint | Request and result |
+| --- | --- |
+| `POST /api/v1/reports` | Submit a report (`targetType`, `targetId`, `reason`, optional `explanation`), verifying resource access, capturing bounded evidence, and blocking duplicate active reports (`409`). |
+| `GET /api/v1/account/reports` | Paginated history of reports filed by the authenticated member (omits internal staff notes and snapshots). |
+| `GET /api/v1/account/restrictions` | View current account status, active/past restrictions, and moderation decisions eligible for appeal. |
+| `GET /api/v1/account/appeals` | List appeals filed by the authenticated user. |
+| `POST /api/v1/account/appeals` | Submit an appeal for an eligible moderation action (`409 DUPLICATE_APPEAL` if already open). |
+| `POST /api/v1/account/appeals/:id/info` | Provide follow-up details when staff set appeal status to `INFO_REQUESTED`. |
+
+## Platform Administration (`/api/v1/admin/*`)
+
+All `/api/v1/admin/*` routes enforce `requirePlatformRole` using current database-backed roles (`MODERATOR < ADMIN < SUPER_ADMIN`), active status checks, rate limiting, and `Cache-Control: private, no-store`.
+
+| Endpoint | Required role | Result |
+| --- | --- | --- |
+| `GET /api/v1/admin/reports`, `GET /api/v1/admin/reports/:id`, `POST /api/v1/admin/reports/:id/assign`, `POST /api/v1/admin/reports/:id/resolve` | `MODERATOR` | Triage reports, inspect report evidence (appends `REPORT_EVIDENCE_ACCESSED` audit entry), assign, and atomically resolve/dismiss with optional content hiding or temporary restrictions (`FULL_SUSPENSION` / indefinite restrictions require `ADMIN`). |
+| `GET /api/v1/admin/experiences`, `GET /api/v1/admin/communities`, `GET /api/v1/admin/moderation/actions`, `POST /api/v1/admin/moderation/actions` | `MODERATOR` | List platform experiences/communities, inspect moderation action log, and hide/restore content or tombstone reported messages. |
+| `GET /api/v1/admin/overview` | `ADMIN` | Live PostgreSQL counts and registration series (no fabricated engagement metrics or private DM scanning). |
+| `GET /api/v1/admin/users`, `GET /api/v1/admin/users/:id`, `POST /api/v1/admin/users/:id/reactivate` | `ADMIN` | User directory, account inspection, and restriction revocation / reactivation. (`POST /api/v1/admin/users/:id/restrict` allows finite temporary restrictions for `MODERATOR`, while `FULL_SUSPENSION` and indefinite restrictions require `ADMIN`.) |
+| `GET /api/v1/admin/appeals`, `POST /api/v1/admin/appeals/:id/resolve` | `ADMIN` | Review and decide moderation appeals (rejects self-review by non-`SUPER_ADMIN` original issuers; approvals revoke linked restrictions or restore content). |
+| `GET/POST/PATCH /api/v1/admin/categories`, `GET/POST/PATCH /api/v1/admin/locations` | `ADMIN` | Create, edit display metadata, and activate/deactivate categories and towns without deleting referenced records. |
+| `GET /api/v1/admin/audit-logs` | `ADMIN` | Paginated, filterable operational audit trail. |
+| `PATCH /api/v1/admin/users/:id/role` | `SUPER_ADMIN` | Promote/demote platform staff roles (`USER`, `MODERATOR`, `ADMIN`, `SUPER_ADMIN`), protecting the final active `SUPER_ADMIN` and blocking self-modification. |
+
+
+## Phase 9 response policy
+
+Responses vary on Authorization. Mutable or identity-dependent data and media use private no-store caching. The private community image routes return 404 when a current active membership cannot be verified. Readiness returns 503 when PostgreSQL cannot serve the Phase 8 schema.

@@ -3,15 +3,8 @@ import { notFound } from "next/navigation";
 import { CommunityDetailClient } from "@/components/features/community-detail-client";
 import { PublicNav } from "@/components/features/landing/public-nav";
 import { Brand } from "@/components/layout/brand";
-import { apiBaseUrl } from "@/lib/api";
+import { apiBaseUrl, resolveApiMediaUrl } from "@/lib/api";
 import type { CommunityDetail } from "@/types/community";
-
-function resolveMediaUrl(path: string | null | undefined): string | null {
-  if (!path) return null;
-  if (/^https?:\/\//i.test(path)) return path;
-  const root = apiBaseUrl.replace(/\/api\/v1\/?$/, "");
-  return root + (path.startsWith("/") ? path : `/${path}`);
-}
 
 async function fetchPublicCommunity(slug: string): Promise<CommunityDetail | null> {
   try {
@@ -34,19 +27,22 @@ export async function generateMetadata({
   const { slug } = await params;
   const community = await fetchPublicCommunity(slug);
   if (!community) {
-    return { title: "Community not found - Unplan" };
+    return { title: "Community not found - Unplan", robots: { index: false } };
   }
-  const coverUrl = resolveMediaUrl(community.coverUrl);
+  const coverUrl = resolveApiMediaUrl(community.coverUrl);
   const title = `${community.name} - Unplan`;
   const description =
     community.visibility === "PRIVATE"
       ? `${community.name} is a private club in ${community.location.name} on Unplan.`
       : community.description;
 
+  if (community.visibility !== "PUBLIC" || community.status !== "ACTIVE") return { title, description, robots: { index: false } };
   return {
     title,
     description,
+    alternates: { canonical: "/communities/" + encodeURIComponent(community.slug) },
     openGraph: {
+      url: "/communities/" + encodeURIComponent(community.slug),
       title,
       description,
       ...(coverUrl ? { images: [{ url: coverUrl }] } : {}),

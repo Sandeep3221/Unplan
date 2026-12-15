@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { NotificationCategory, NotificationType } from "../../generated/prisma/client.ts";
+import type { NotificationCategory } from "../../generated/prisma/client.ts";
 
 export const notificationCategoryValues = [
   "EXPERIENCES",
@@ -10,33 +10,6 @@ export const notificationCategoryValues = [
   "REMINDERS",
   "ACCOUNT",
 ] as const satisfies readonly NotificationCategory[];
-
-export const notificationTypeValues = [
-  "EXPERIENCE_CANCELLED",
-  "EXPERIENCE_UPDATED",
-  "EXPERIENCE_REMINDER_24H",
-  "EXPERIENCE_REMINDER_1H",
-  "PARTICIPATION_REQUESTED",
-  "PARTICIPATION_APPROVED",
-  "PARTICIPATION_REJECTED",
-  "PARTICIPATION_REMOVED",
-  "PARTICIPATION_WITHDRAWN",
-  "COMMUNITY_JOIN_REQUESTED",
-  "COMMUNITY_JOIN_APPROVED",
-  "COMMUNITY_JOIN_REJECTED",
-  "COMMUNITY_MEMBER_REMOVED",
-  "COMMUNITY_ROLE_CHANGED",
-  "COMMUNITY_ANNOUNCEMENT",
-  "COMMUNITY_ARCHIVED",
-  "POST_LIKED",
-  "POST_COMMENTED",
-  "DIRECT_MESSAGE_REQUESTED",
-  "DIRECT_MESSAGE_ACCEPTED",
-  "NEW_DIRECT_MESSAGE",
-  "NEW_EXPERIENCE_MESSAGE",
-  "NEW_COMMUNITY_MESSAGE",
-  "ACCOUNT_ESSENTIAL_NOTICE",
-] as const satisfies readonly NotificationType[];
 
 export const notificationIdParam = z.object({
   id: z.uuid(),
@@ -93,6 +66,9 @@ export const notificationEventPayloadSchema = z.strictObject({
   changedFields: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
   newRole: z.enum(["OWNER", "MODERATOR", "MEMBER"]).optional(),
   noticeKey: z.string().trim().min(1).max(80).optional(),
+  restrictionType: z.string().trim().min(1).max(60).optional(),
+  appealStatus: z.string().trim().min(1).max(40).optional(),
+  targetType: z.string().trim().min(1).max(40).optional(),
 });
 
 export type NotificationsListQuery = z.infer<typeof notificationsListQuery>;

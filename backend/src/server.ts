@@ -25,11 +25,14 @@ const app = createApp({
   realtime,
   pushService,
   corsOrigins: env.CORS_ORIGINS,
+  trustLoopbackProxy: env.TRUST_LOOPBACK_PROXY,
   logger,
   checkDatabase: async () => {
     if (!prisma) return false;
-    await prisma.$queryRaw`SELECT 1`;
-    return true;
+    const [probe] = await prisma.$queryRaw<{ ready: boolean }[]>`
+      SELECT to_regclass('"public"."AdminAuditLog"') IS NOT NULL AS ready
+    `;
+    return Boolean(probe?.ready);
   },
 });
 
@@ -48,7 +51,7 @@ const notificationWorker =
       })
     : undefined;
 
-const server = createServer(app);
+const server = createServer({ requestTimeout: 30_000, headersTimeout: 10_000 }, app);
 let shuttingDown = false;
 
 function shutdown(signal: NodeJS.Signals) {
@@ -62,9 +65,10 @@ function shutdown(signal: NodeJS.Signals) {
     process.exit(1);
   }, 10_000).unref();
 
+  const workerStopped = notificationWorker?.stop();
   server.close(async (error) => {
     try {
-      await notificationWorker?.stop();
+      await workerStopped;
       await prisma?.$disconnect();
       if (error) {
         logger.error("HTTP server failed to close cleanly");

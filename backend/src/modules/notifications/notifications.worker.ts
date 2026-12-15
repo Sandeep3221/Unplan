@@ -33,11 +33,8 @@ export function startNotificationWorker(options: {
           pushService: options.pushService,
           logger: options.logger,
         });
-      } catch (error) {
-        options.logger.error(
-          { err: error instanceof Error ? error.message : "unknown" },
-          "Notification outbox tick failed"
-        );
+      } catch {
+        options.logger.error({}, "Notification outbox tick failed");
       } finally {
         outboxInFlight = null;
       }
@@ -59,11 +56,8 @@ export function startNotificationWorker(options: {
           lastCleanupAt = nowMs;
           await cleanupNotificationData(options.db, options.retentionDays);
         }
-      } catch (error) {
-        options.logger.error(
-          { err: error instanceof Error ? error.message : "unknown" },
-          "Scheduled reminder tick failed"
-        );
+      } catch {
+        options.logger.error({}, "Scheduled reminder tick failed");
       } finally {
         reminderInFlight = null;
       }

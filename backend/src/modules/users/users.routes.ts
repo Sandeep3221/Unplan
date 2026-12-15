@@ -34,7 +34,7 @@ export function accountRouter(db: PrismaClient | undefined, authUrl?: string) {
     sendSuccess(res, { available: !owner || owner.id === res.locals.userId });
   });
   router.get("/locations", async (_req, res) => {
-    sendSuccess(res, await db.location.findMany({ orderBy: { name: "asc" } }));
+    sendSuccess(res, await db.location.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }));
   });
   router.get("/interests", async (_req, res) => {
     sendSuccess(res, await db.interest.findMany({ orderBy: { name: "asc" } }));

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -9,6 +10,7 @@ import coffeeMeetupImg from "../../../../public/images/coffee-meetup.jpg";
 import musicJamImg from "../../../../public/images/music-jam.jpg";
 
 const validModes: AuthMode[] = ["login", "register", "recover", "reset", "verify"];
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function AuthPage({
   params,

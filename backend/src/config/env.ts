@@ -13,6 +13,7 @@ const optionalTrimmed = z.string().optional().transform((value) => value?.trim()
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  TRUST_LOOPBACK_PROXY: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   HOST: z.string().trim().min(1).default("127.0.0.1"),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   CORS_ORIGINS: z.string().default("http://localhost:3000")
@@ -126,5 +127,17 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env) {
     const fields = [...new Set(result.error.issues.map((issue) => issue.path[0]))];
     throw new Error("Invalid server environment variables: " + fields.join(", "));
   }
-  return result.data;
+  const env = result.data;
+  if (env.NODE_ENV === "production") {
+    const invalid: string[] = [];
+    if (!env.DATABASE_URL) invalid.push("DATABASE_URL");
+    if (!env.NEON_AUTH_BASE_URL) invalid.push("NEON_AUTH_BASE_URL");
+    if (!source.CORS_ORIGINS || !env.CORS_ORIGINS.length || env.CORS_ORIGINS.some((url) => !url.startsWith("https://"))) {
+      invalid.push("CORS_ORIGINS");
+    }
+    if (env.AWS_ENDPOINT_URL_S3 && !env.AWS_ENDPOINT_URL_S3.startsWith("https://")) invalid.push("AWS_ENDPOINT_URL_S3");
+    if (env.NEON_REALTIME_URL && !/^(wss|https):\/\//.test(env.NEON_REALTIME_URL)) invalid.push("NEON_REALTIME_URL");
+    if (invalid.length) throw Error("Invalid production server environment variables: " + invalid.join(", "));
+  }
+  return env;
 }

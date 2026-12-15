@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -686,7 +687,9 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
                         href={`/communities/${club.slug}`}
                         className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)] ring-1 ring-[var(--border)]"
                       >
-                        {avatarUrl ? (
+                        {avatarUrl && club.visibility === "PRIVATE" ? (
+                          <AuthorizedMediaImage apiPath={club.avatarUrl} alt="" />
+                        ) : avatarUrl ? (
                           <Image unoptimized src={avatarUrl} alt={club.name} fill className="object-cover" />
                         ) : (
                           <InterestIcon

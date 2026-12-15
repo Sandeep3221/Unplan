@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -6,6 +7,8 @@ import { WarningCircle } from "@phosphor-icons/react/ssr";
 import { auth } from "@/lib/auth/server";
 import { Brand } from "@/components/layout/brand";
 import { buttonClasses } from "@/components/ui/button";
+
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 export default async function MemberLayout({ children }: { children: ReactNode }) {
   await connection();

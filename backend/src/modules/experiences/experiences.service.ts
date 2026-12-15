@@ -8,6 +8,7 @@ import {
   recordNotificationEvent,
   syncExperienceReminders,
 } from "../notifications/notifications.events.ts";
+import { assertNoActiveRestriction } from "../moderation/restrictions.ts";
 import {
   publishCandidate,
   type ExperienceInput,
@@ -20,7 +21,7 @@ export type TemporalState = "DRAFT" | "UPCOMING" | "ONGOING" | "COMPLETED" | "CA
 export const experienceInclude = {
   category: { select: { id: true, name: true, slug: true } },
   location: { select: { id: true, name: true, district: true, state: true, country: true } },
-  community: { select: { id: true, slug: true, name: true, visibility: true, status: true } },
+  community: { select: { id: true, slug: true, name: true, visibility: true, status: true, moderationStatus: true } },
   host: { select: { username: true, displayName: true, profileImageUrl: true } },
   coverImage: { select: { id: true, storageKey: true, mimeType: true, fileSize: true } },
   _count: { select: { participants: { where: { status: "CONFIRMED" } } } },
@@ -110,6 +111,8 @@ export function toPublicDto(
 function toHostDto(row: ExperienceRow, now = new Date()) {
   return {
     ...toPublicDto(row, now),
+    moderationStatus: row.moderationStatus,
+    moderationReason: row.moderationReason,
     meetingPoint: row.meetingPoint,
     latitude: row.latitude,
     longitude: row.longitude,
@@ -151,15 +154,15 @@ async function assertReferencesExist(
   if (locationId) {
     const location = await db.location.findUnique({
       where: { id: locationId },
-      select: { id: true },
+      select: { id: true, isActive: true },
     });
-    if (!location) {
-      throw new AppError(400, "INVALID_LOCATION", "Choose an available location.");
+    if (!location || !location.isActive) {
+      throw new AppError(400, "INVALID_LOCATION", "Choose an active location.");
     }
   }
 }
 
-async function loadOwnedExperience(db: PrismaClient, id: string, hostId: string) {
+async function loadOwnedExperience(db: PrismaClient | Prisma.TransactionClient, id: string, hostId: string) {
   const row = await db.experience.findUnique({
     where: { id },
     include: experienceInclude,
@@ -178,10 +181,17 @@ async function assertCanHostForCommunity(
 ) {
   const community = await db.community.findUnique({
     where: { id: communityId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, moderationStatus: true },
   });
   if (!community) {
     throw new AppError(404, "COMMUNITY_NOT_FOUND", "Selected community was not found.");
+  }
+  if (community.moderationStatus === "HIDDEN") {
+    throw new AppError(
+      403,
+      "CONTENT_MODERATED",
+      "This community is currently restricted by platform moderation."
+    );
   }
   if (community.status === "ARCHIVED") {
     throw new AppError(
@@ -225,14 +235,16 @@ export async function canAccessExperienceCommunity(
 
 export function experienceVisibilityFilter(viewerUserId?: string): Prisma.ExperienceWhereInput {
   return {
+    moderationStatus: "VISIBLE",
     OR: [
       { communityId: null },
-      { community: { visibility: "PUBLIC" } },
+      { community: { visibility: "PUBLIC", moderationStatus: "VISIBLE" } },
       ...(viewerUserId
         ? [
             {
               community: {
                 visibility: "PRIVATE" as const,
+                moderationStatus: "VISIBLE" as const,
                 members: { some: { userId: viewerUserId, status: "ACTIVE" as const } },
               },
             },
@@ -252,6 +264,7 @@ export async function listActiveCategories(db: PrismaClient) {
 
 export async function listLocations(db: PrismaClient) {
   return db.location.findMany({
+    where: { isActive: true },
     orderBy: { name: "asc" },
     select: { id: true, name: true, district: true, state: true, country: true },
   });
@@ -262,6 +275,7 @@ export async function createDraftExperience(
   hostId: string,
   input: ExperienceInput
 ) {
+  await assertNoActiveRestriction(db, hostId, "HOSTING_RESTRICTION", "create experiences");
   await assertReferencesExist(db, input.categoryId, input.locationId);
   if (input.communityId) {
     await assertCanHostForCommunity(db, input.communityId, hostId);
@@ -300,6 +314,7 @@ export async function updateExperience(
   hostId: string,
   input: ExperienceInput
 ) {
+  await assertNoActiveRestriction(db, hostId, "HOSTING_RESTRICTION", "edit experiences");
   await assertReferencesExist(db, input.categoryId, input.locationId);
 
   const updated = await db.$transaction(async (tx) => {
@@ -313,6 +328,9 @@ export async function updateExperience(
     if (!existing) throw new AppError(404, "EXPERIENCE_NOT_FOUND", "Experience not found.");
     if (existing.hostId !== hostId) {
       throw new AppError(403, "FORBIDDEN", "You can only manage experiences you host.");
+    }
+    if (existing.moderationStatus === "HIDDEN") {
+      throw new AppError(403, "CONTENT_MODERATED", "Moderated experiences cannot be edited.");
     }
     if (existing.status === "CANCELLED") {
       throw new AppError(409, "EXPERIENCE_CANCELLED", "Cancelled experiences cannot be edited.");
@@ -443,7 +461,11 @@ export async function updateExperience(
 }
 
 export async function publishExperience(db: PrismaClient, id: string, hostId: string) {
+  await assertNoActiveRestriction(db, hostId, "HOSTING_RESTRICTION", "publish experiences");
   const existing = await loadOwnedExperience(db, id, hostId);
+  if (existing.moderationStatus === "HIDDEN") {
+    throw new AppError(403, "CONTENT_MODERATED", "Moderated experiences cannot be published.");
+  }
   if (existing.status === "CANCELLED") {
     throw new AppError(
       409,
@@ -628,7 +650,12 @@ export async function getPublicExperienceBySlug(
     where: { slug },
     include: experienceInclude,
   });
-  if (!row || row.status === "DRAFT") {
+  if (
+    !row ||
+    row.status === "DRAFT" ||
+    row.moderationStatus !== "VISIBLE" ||
+    row.community?.moderationStatus === "HIDDEN"
+  ) {
     throw new AppError(404, "EXPERIENCE_NOT_FOUND", "Experience not found.");
   }
   const hasAccess = await canAccessExperienceCommunity(db, row.community, row.hostId, viewerUserId);
@@ -667,9 +694,9 @@ export async function listPublicExperiences(
   if (query.communityId) {
     const community = await db.community.findUnique({
       where: { id: query.communityId },
-      select: { id: true, visibility: true },
+      select: { id: true, visibility: true, moderationStatus: true },
     });
-    if (!community) {
+    if (!community || community.moderationStatus === "HIDDEN") {
       throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
     }
     if (community.visibility === "PRIVATE") {
@@ -802,6 +829,7 @@ export async function uploadExperienceCover(
   fileBuffer: Buffer,
   storage: ObjectStorage | undefined
 ) {
+  await assertNoActiveRestriction(db, hostId, "HOSTING_RESTRICTION", "update experience covers");
   if (!storage) {
     throw new AppError(
       503,
@@ -811,6 +839,13 @@ export async function uploadExperienceCover(
   }
 
   const existing = await loadOwnedExperience(db, id, hostId);
+  if (existing.moderationStatus === "HIDDEN") {
+    throw new AppError(
+      403,
+      "CONTENT_MODERATED",
+      "Cover image cannot be changed on a moderated experience."
+    );
+  }
   if (existing.status === "CANCELLED") {
     throw new AppError(
       409,
@@ -828,12 +863,16 @@ export async function uploadExperienceCover(
   let updatedRow: ExperienceRow;
   try {
     updatedRow = await db.$transaction(async (tx) => {
+      await tx.$queryRaw `SELECT id FROM "public"."Experience" WHERE id = ${id}::uuid FOR UPDATE`;
       const current = await tx.experience.findUnique({
         where: { id },
         include: { coverImage: { select: { storageKey: true } } },
       });
       if (!current || current.hostId !== hostId) {
         throw new AppError(403, "FORBIDDEN", "You can only manage experiences you host.");
+      }
+      if (current.moderationStatus === "HIDDEN") {
+        throw new AppError(403, "CONTENT_MODERATED", "Cover image cannot be changed on a moderated experience.");
       }
       if (current.status === "CANCELLED") {
         throw new AppError(
@@ -892,27 +931,24 @@ export async function removeExperienceCover(
   hostId: string,
   storage?: ObjectStorage
 ) {
-  const existing = await loadOwnedExperience(db, id, hostId);
-  if (existing.status === "CANCELLED") {
-    throw new AppError(
-      409,
-      "EXPERIENCE_CANCELLED",
-      "Cover image cannot be changed on a cancelled experience."
-    );
-  }
-
-  const previousKey = existing.coverImage?.storageKey;
-  if (!previousKey) {
-    return { experience: toHostDto(existing), cleanupFailed: false };
-  }
-
-  const updatedRow = await db.$transaction(async (tx) => {
+  await assertNoActiveRestriction(db, hostId, "HOSTING_RESTRICTION", "update experience covers");
+  const { updatedRow, previousKey } = await db.$transaction(async (tx) => {
+    await tx.$queryRaw `SELECT id FROM "public"."Experience" WHERE id = ${id}::uuid FOR UPDATE`;
+    const existing = await loadOwnedExperience(tx, id, hostId);
+    if (existing.moderationStatus === "HIDDEN") {
+      throw new AppError(403, "CONTENT_MODERATED", "Cover image cannot be changed on a moderated experience.");
+    }
+    if (existing.status === "CANCELLED") {
+      throw new AppError(409, "EXPERIENCE_CANCELLED", "Cover image cannot be changed on a cancelled experience.");
+    }
+    const previousKey = existing.coverImage?.storageKey;
+    if (!previousKey) return { updatedRow: existing, previousKey };
     await tx.experienceMedia.deleteMany({ where: { experienceId: id } });
-    return tx.experience.findUniqueOrThrow({ where: { id }, include: experienceInclude });
+    const updatedRow = await tx.experience.findUniqueOrThrow({ where: { id }, include: experienceInclude });
+    return { updatedRow, previousKey };
   });
-
   let cleanupFailed = false;
-  if (storage) {
+  if (storage && previousKey) {
     try {
       await storage.deleteObject(previousKey);
     } catch {
@@ -937,13 +973,20 @@ export async function getPublicExperienceCover(
     where: { id },
     select: {
       status: true,
+      moderationStatus: true,
       hostId: true,
-      community: { select: { id: true, visibility: true } },
+      community: { select: { id: true, visibility: true, moderationStatus: true } },
       coverImage: { select: { storageKey: true, mimeType: true } },
     },
   });
 
-  if (!row || row.status !== "PUBLISHED" || !row.coverImage) {
+  if (
+    !row ||
+    row.status !== "PUBLISHED" ||
+    row.moderationStatus !== "VISIBLE" ||
+    row.community?.moderationStatus === "HIDDEN" ||
+    !row.coverImage
+  ) {
     throw new AppError(404, "COVER_NOT_FOUND", "Cover image not found.");
   }
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChatCircleDots, Prohibit, ShieldWarning, X } from "@phosphor-icons/react";
+import { ReportSheet } from "@/components/features/report-sheet";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Z_INDEX } from "@/lib/z-index";
 import { getPublicUserProfile, tryGetBearerToken } from "@/services/experiences";
@@ -157,6 +158,13 @@ export function PublicProfileActions({ username }: { username: string }) {
               <span>Block</span>
             </Button>
           </>
+        )}
+        {targetId && (
+          <ReportSheet
+            targetType="USER"
+            targetId={targetId}
+            targetLabel={`@${username}`}
+          />
         )}
       </div>
 

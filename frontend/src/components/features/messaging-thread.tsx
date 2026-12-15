@@ -16,6 +16,7 @@ import {
   Check,
   Checks,
   DotsThreeVertical,
+  Flag,
   ImageSquare,
   LockSimple,
   PaperPlaneRight,
@@ -26,6 +27,7 @@ import {
   X,
 } from "@phosphor-icons/react";
 import { ConversationAvatar } from "@/components/features/conversation-avatar";
+import { ReportSheet } from "@/components/features/report-sheet";
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { formatChatDayLabel, formatChatTime } from "@/lib/date-time";
@@ -138,6 +140,11 @@ export function MessagingThread({
   const [deleteTarget, setDeleteTarget] = useState<MessageItem | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: "USER" | "MESSAGE";
+    targetId: string;
+    label: string;
+  } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -828,18 +835,38 @@ export function MessagingThread({
               </button>
 
               {conversation.type === "DIRECT" && conversation.otherUser && (
-                <button
-                  role="menuitem"
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setBlockConfirmOpen(true);
-                  }}
-                  className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
-                >
-                  <Prohibit className="h-4 w-4" weight="regular" aria-hidden="true" />
-                  <span>Block user</span>
-                </button>
+                <>
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setReportTarget({
+                        targetType: "USER",
+                        targetId: conversation.otherUser!.id,
+                        label: conversation.otherUser!.username
+                          ? `@${conversation.otherUser!.username}`
+                          : "user",
+                      });
+                    }}
+                    className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--danger)]"
+                  >
+                    <Flag className="h-4 w-4" weight="regular" aria-hidden="true" />
+                    <span>Report user</span>
+                  </button>
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setBlockConfirmOpen(true);
+                    }}
+                    className="flex min-h-[42px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-medium text-[var(--danger)] hover:bg-[var(--danger-soft)]"
+                  >
+                    <Prohibit className="h-4 w-4" weight="regular" aria-hidden="true" />
+                    <span>Block user</span>
+                  </button>
+                </>
               )}
             </div>
           )}
@@ -1129,7 +1156,9 @@ export function MessagingThread({
                               </div>
                             )}
 
-                          {msg.isDeleted ? (
+                          {msg.isModerated ? (
+                            <span>Message removed by moderation</span>
+                          ) : msg.isDeleted ? (
                             <span>Message deleted</span>
                           ) : (
                             msg.content && (
@@ -1139,18 +1168,34 @@ export function MessagingThread({
                         </div>
 
                         {/* Desktop quick actions on right for incoming messages */}
-                        {!isMine && !msg.isDeleted && composerEnabled && (
-                          <div className="hidden items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 sm:flex">
+                        {!isMine && !msg.isDeleted && !msg.optimisticStatus && (
+                          <div className="hidden items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 sm:flex">
+                            {composerEnabled && (
+                              <button
+                                type="button"
+                                aria-label="Reply"
+                                onClick={() => {
+                                  setEditingTarget(null);
+                                  setReplyTarget(msg);
+                                }}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                              >
+                                <ArrowBendUpLeft className="h-3.5 w-3.5" weight="regular" />
+                              </button>
+                            )}
                             <button
                               type="button"
-                              aria-label="Reply"
-                              onClick={() => {
-                                setEditingTarget(null);
-                                setReplyTarget(msg);
-                              }}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                              aria-label="Report message"
+                              onClick={() =>
+                                setReportTarget({
+                                  targetType: "MESSAGE",
+                                  targetId: msg.id,
+                                  label: "message",
+                                })
+                              }
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--danger)]"
                             >
-                              <ArrowBendUpLeft className="h-3.5 w-3.5" weight="regular" />
+                              <Flag className="h-3.5 w-3.5" weight="regular" />
                             </button>
                           </div>
                         )}
@@ -1213,6 +1258,21 @@ export function MessagingThread({
                                     className="font-semibold hover:text-[var(--ink)]"
                                   >
                                     Reply
+                                  </button>
+                                )}
+                                {!isMine && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setReportTarget({
+                                        targetType: "MESSAGE",
+                                        targetId: msg.id,
+                                        label: "message",
+                                      })
+                                    }
+                                    className="font-semibold text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                                  >
+                                    Report
                                   </button>
                                 )}
                                 {canEdit && (
@@ -1530,6 +1590,16 @@ export function MessagingThread({
             </div>
           </div>
         </div>
+      )}
+
+      {reportTarget && (
+        <ReportSheet
+          open
+          targetType={reportTarget.targetType}
+          targetId={reportTarget.targetId}
+          targetLabel={reportTarget.label}
+          onClose={() => setReportTarget(null)}
+        />
       )}
     </div>
   );

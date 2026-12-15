@@ -37,24 +37,28 @@ function getVerifier(baseUrl: string) {
   return cached;
 }
 
+function readBearerToken(header?: string) {
+  return /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(header ?? "")?.[1];
+}
+
 export async function verifyBearerToken(
   authorizationHeader: string | undefined,
   baseUrl: string
 ): Promise<Identity | null> {
-  const bearer = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(authorizationHeader ?? "");
+  const bearer = readBearerToken(authorizationHeader);
   if (!bearer) return null;
   const verifier = await getVerifier(baseUrl);
-  return verifier(bearer[1]);
+  return verifier(bearer);
 }
 
 export function authenticate(baseUrl?: string): RequestHandler {
   return async (req, res, next) => {
     res.set("Cache-Control", "private, no-store");
-    const bearer = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(req.get("Authorization") ?? "");
+    const bearer = readBearerToken(req.get("Authorization"));
     if (!bearer) return sendError(res, 401, "UNAUTHORIZED", "Sign in to continue.");
     if (!baseUrl) return sendError(res, 503, "AUTH_UNAVAILABLE", "Authentication is unavailable.");
     try {
-      const identity = await (await getVerifier(baseUrl))(bearer[1]);
+      const identity = await (await getVerifier(baseUrl))(bearer);
       if (!identity) return sendError(res, 401, "UNAUTHORIZED", "Session expired or invalid.");
       if (!identity.emailVerified) return sendError(res, 403, "VERIFY_EMAIL", "Verify your email to continue.");
       res.locals.identity = identity;

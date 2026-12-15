@@ -7,7 +7,7 @@ Every coding agent must read this file and inspect the relevant implementation a
 - Unplan helps people discover, host, and join in-person activities. North Bengal is the initial region. See [PRODUCT.md](docs/PRODUCT.md) for scope.
 - Keep `frontend/` and `backend/` independently installable and runnable with npm. The backend is a modular monolith with PostgreSQL. Obtain approval before major architectural changes.
 - Use Next.js App Router, TypeScript, Tailwind CSS, and ESLint in the frontend. Put routes in `src/app/`, reusable components under `src/components/`, and supporting code in `hooks/`, `services/`, `lib/`, `types/`, or `utils/` as appropriate. Follow `frontend/AGENTS.md` for mobile-first design tokens, typography, iconography, motion, mutually exclusive UI states, and accessibility conventions.
-- Use Express and strict TypeScript in the backend. Keep app composition in `src/app.ts` and HTTP startup and shutdown in `src/server.ts`. Put domain modules in `src/modules/` (`auth/`, `health/`, `users/`, `experiences/`, `participation/`, `communities/`, `messaging/`, `notifications/`) and shared configuration, middleware, and infrastructure in `config/`, `middleware/` (`errors.ts`, `rate-limit.ts`), and `lib/` (`api-response.ts`, `http-error.ts`, `image.ts`, `prisma.ts`, `realtime.ts`, `storage.ts`).
+- Use Express and strict TypeScript in the backend. Keep app composition in `src/app.ts` and HTTP startup and shutdown in `src/server.ts`. Put domain modules in `src/modules/` (`auth/`, `health/`, `users/`, `experiences/`, `participation/`, `communities/`, `messaging/`, `notifications/`, `reports/`, `moderation/`, `admin/`) and shared configuration, middleware, and infrastructure in `config/`, `middleware/` (`errors.ts`, `rate-limit.ts`), and `lib/` (`api-response.ts`, `http-error.ts`, `image.ts`, `prisma.ts`, `realtime.ts`, `storage.ts`).
 
 ## Engineering principles
 
@@ -28,3 +28,6 @@ Every coding agent must read this file and inspect the relevant implementation a
 
 - Run lint, type checks, and production builds for each affected app. Test changed behavior through its normal entry points. Verify backend probe status codes and check live database behavior when an authorized connection is available.
 - After every implementation, update relevant documentation and [PROGRESS.md](docs/PROGRESS.md) with completed work, validation, known issues, and pending work. Update this file whenever architecture, conventions, or module responsibilities change. Keep documentation aligned with the code.
+
+
+- Keep test-provider fixtures separate from live credentials. For notification workers, commit in-app data and the owned event transition together. Deliver optional push after commit.

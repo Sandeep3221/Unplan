@@ -13,6 +13,7 @@ import {
   type ObjectStorage,
 } from "../../lib/storage.ts";
 import { recordNotificationEvent } from "../notifications/notifications.events.ts";
+import { assertNoActiveRestriction } from "../moderation/restrictions.ts";
 import type {
   CommunityListQuery,
   CreateCommunityInput,
@@ -64,10 +65,10 @@ async function assertReferences(db: PrismaClient, categoryId?: string, locationI
   if (locationId) {
     const location = await db.location.findUnique({
       where: { id: locationId },
-      select: { id: true },
+      select: { id: true, isActive: true },
     });
-    if (!location) {
-      throw new AppError(400, "INVALID_LOCATION", "Choose an available location.");
+    if (!location || !location.isActive) {
+      throw new AppError(400, "INVALID_LOCATION", "Choose an active location.");
     }
   }
 }
@@ -76,6 +77,7 @@ export function toCommunitySummaryDto(
   row: CommunityRow,
   membership?: ViewerMembershipSummary
 ) {
+  const canViewImages = row.visibility === "PUBLIC" || membership?.status === "ACTIVE";
   return {
     id: row.id,
     slug: row.slug,
@@ -86,8 +88,8 @@ export function toCommunitySummaryDto(
     category: row.category,
     location: row.location,
     activeMemberCount: row._count.members,
-    avatarUrl: row.avatarStorageKey ? `/api/v1/communities/${row.id}/avatar` : null,
-    coverUrl: row.coverStorageKey ? `/api/v1/communities/${row.id}/cover` : null,
+    avatarUrl: canViewImages && row.avatarStorageKey ? `/api/v1/communities/${row.id}/avatar` : null,
+    coverUrl: canViewImages && row.coverStorageKey ? `/api/v1/communities/${row.id}/cover` : null,
     myRole: membership?.role ?? null,
     myMembershipStatus: membership?.status ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -134,6 +136,7 @@ export async function createCommunity(
   ownerId: string,
   input: CreateCommunityInput
 ) {
+  await assertNoActiveRestriction(db, ownerId, "COMMUNITY_RESTRICTION", "create communities");
   await assertReferences(db, input.categoryId, input.locationId);
   const now = new Date();
 
@@ -187,9 +190,12 @@ export async function updateCommunity(
   const updated = await db.$transaction(async (tx) => {
     const existing = await tx.community.findUnique({
       where: { id: communityId },
-      select: { id: true, ownerId: true, status: true },
+      select: { id: true, ownerId: true, status: true, moderationStatus: true },
     });
     if (!existing) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+    if (existing.moderationStatus === "HIDDEN") {
+      throw new AppError(403, "CONTENT_MODERATED", "Moderated communities cannot be edited.");
+    }
     if (existing.ownerId !== actorId) {
       throw new AppError(403, "FORBIDDEN", "Only the community owner can update settings.");
     }
@@ -230,9 +236,12 @@ export async function archiveCommunity(
   const updated = await db.$transaction(async (tx) => {
     const existing = await tx.community.findUnique({
       where: { id: communityId },
-      select: { id: true, ownerId: true, status: true },
+      select: { id: true, ownerId: true, status: true, moderationStatus: true },
     });
     if (!existing) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+    if (existing.moderationStatus === "HIDDEN") {
+      throw new AppError(403, "CONTENT_MODERATED", "Moderated communities cannot be archived.");
+    }
     if (existing.ownerId !== actorId) {
       throw new AppError(403, "FORBIDDEN", "Only the community owner can archive this community.");
     }
@@ -271,6 +280,7 @@ export async function listCommunities(
 ) {
   const where: Prisma.CommunityWhereInput = {
     status: "ACTIVE",
+    moderationStatus: "VISIBLE",
     ...(query.locationId ? { locationId: query.locationId } : {}),
     ...(query.categoryId ? { categoryId: query.categoryId } : {}),
     ...(query.category ? { category: { slug: query.category, isActive: true } } : {}),
@@ -362,6 +372,7 @@ export async function listMyCommunities(
     where: {
       userId,
       status: { in: statusFilter },
+      community: { moderationStatus: "VISIBLE" },
       ...(roleFilter ? { role: { in: roleFilter } } : {}),
     },
     orderBy: [{ updatedAt: "desc" }],
@@ -404,7 +415,9 @@ export async function getCommunityBySlug(
     where: { slug },
     include: communityInclude,
   });
-  if (!row) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+  if (!row || row.moderationStatus === "HIDDEN") {
+    throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+  }
 
   const membership = await getMembershipForUser(db, row.id, viewerUserId);
   const canModerate =
@@ -435,6 +448,7 @@ export async function joinCommunity(
   userId: string,
   message?: string | null
 ) {
+  await assertNoActiveRestriction(db, userId, "COMMUNITY_RESTRICTION", "join communities");
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "public"."Community" WHERE id = ${communityId}::uuid FOR UPDATE`;
 
@@ -442,7 +456,9 @@ export async function joinCommunity(
       where: { id: communityId },
       include: communityInclude,
     });
-    if (!community) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+    if (!community || community.moderationStatus === "HIDDEN") {
+      throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+    }
     if (community.status === "ARCHIVED") {
       throw new AppError(409, "COMMUNITY_ARCHIVED", "Archived communities cannot accept new members.");
     }
@@ -599,9 +615,11 @@ export async function listCommunityMembers(
 ) {
   const community = await db.community.findUnique({
     where: { id: communityId },
-    select: { id: true, visibility: true, status: true },
+    select: { id: true, visibility: true, status: true, moderationStatus: true },
   });
-  if (!community) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+  if (!community || community.moderationStatus === "HIDDEN") {
+    throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+  }
 
   const viewerMembership = await getMembershipForUser(db, communityId, viewerUserId);
   const viewerActive = viewerMembership?.status === "ACTIVE";
@@ -699,9 +717,11 @@ async function requireModeratorOrOwner(
 ) {
   const community = await db.community.findUnique({
     where: { id: communityId },
-    select: { id: true, status: true, ownerId: true },
+    select: { id: true, status: true, ownerId: true, moderationStatus: true },
   });
-  if (!community) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+  if (!community || community.moderationStatus === "HIDDEN") {
+    throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+  }
   if (community.status === "ARCHIVED") {
     throw new AppError(409, "COMMUNITY_ARCHIVED", "Archived communities cannot modify memberships.");
   }
@@ -839,9 +859,11 @@ export async function updateCommunityMemberRole(
   return db.$transaction(async (tx) => {
     const community = await tx.community.findUnique({
       where: { id: communityId },
-      select: { id: true, ownerId: true, status: true },
+      select: { id: true, ownerId: true, status: true, moderationStatus: true },
     });
-    if (!community) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+    if (!community || community.moderationStatus === "HIDDEN") {
+      throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+    }
     if (community.ownerId !== actorId) {
       throw new AppError(403, "FORBIDDEN", "Only the community owner can change member roles.");
     }
@@ -904,11 +926,15 @@ export async function uploadCommunityImage(
       id: true,
       ownerId: true,
       status: true,
+      moderationStatus: true,
       avatarStorageKey: true,
       coverStorageKey: true,
     },
   });
   if (!existing) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+  if (existing.moderationStatus === "HIDDEN") {
+    throw new AppError(403, "CONTENT_MODERATED", "Moderated communities cannot update images.");
+  }
   if (existing.ownerId !== actorId) {
     throw new AppError(403, "FORBIDDEN", "Only the community owner can manage community images.");
   }
@@ -933,12 +959,16 @@ export async function uploadCommunityImage(
 
   try {
     updated = await db.$transaction(async (tx) => {
+      await tx.$queryRaw `SELECT id FROM "public"."Community" WHERE id = ${communityId}::uuid FOR UPDATE`;
       const current = await tx.community.findUnique({
         where: { id: communityId },
-        select: { ownerId: true, status: true, avatarStorageKey: true, coverStorageKey: true },
+        select: { ownerId: true, status: true, moderationStatus: true, avatarStorageKey: true, coverStorageKey: true },
       });
       if (!current || current.ownerId !== actorId) {
         throw new AppError(403, "FORBIDDEN", "Only the community owner can manage community images.");
+      }
+      if (current.moderationStatus === "HIDDEN") {
+        throw new AppError(403, "CONTENT_MODERATED", "Moderated communities cannot update images.");
       }
       if (current.status === "ARCHIVED") {
         throw new AppError(409, "COMMUNITY_ARCHIVED", "Archived communities cannot update images.");
@@ -998,32 +1028,40 @@ export async function removeCommunityImage(
   kind: "avatar" | "cover",
   storage?: ObjectStorage
 ) {
-  const existing = await db.community.findUnique({
-    where: { id: communityId },
-    select: {
-      id: true,
-      ownerId: true,
-      status: true,
-      avatarStorageKey: true,
-      coverStorageKey: true,
-    },
-  });
-  if (!existing) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
-  if (existing.ownerId !== actorId) {
-    throw new AppError(403, "FORBIDDEN", "Only the community owner can manage community images.");
-  }
-  if (existing.status === "ARCHIVED") {
-    throw new AppError(409, "COMMUNITY_ARCHIVED", "Archived communities cannot update images.");
-  }
+  const { updated, previousKey } = await db.$transaction(async (tx) => {
+    await tx.$queryRaw `SELECT id FROM "public"."Community" WHERE id = ${communityId}::uuid FOR UPDATE`;
+    const existing = await tx.community.findUnique({
+      where: { id: communityId },
+      select: {
+        id: true,
+        ownerId: true,
+        status: true,
+        moderationStatus: true,
+        avatarStorageKey: true,
+        coverStorageKey: true,
+      },
+    });
+    if (!existing) throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
+    if (existing.moderationStatus === "HIDDEN") {
+      throw new AppError(403, "CONTENT_MODERATED", "Moderated communities cannot update images.");
+    }
+    if (existing.ownerId !== actorId) {
+      throw new AppError(403, "FORBIDDEN", "Only the community owner can manage community images.");
+    }
+    if (existing.status === "ARCHIVED") {
+      throw new AppError(409, "COMMUNITY_ARCHIVED", "Archived communities cannot update images.");
+    }
 
-  const previousKey = kind === "avatar" ? existing.avatarStorageKey : existing.coverStorageKey;
-  const updated = await db.community.update({
-    where: { id: communityId },
-    data:
-      kind === "avatar"
-        ? { avatarStorageKey: null, avatarMimeType: null, avatarFileSize: null }
-        : { coverStorageKey: null, coverMimeType: null, coverFileSize: null },
-    include: communityInclude,
+    const previousKey = kind === "avatar" ? existing.avatarStorageKey : existing.coverStorageKey;
+    const updated = await tx.community.update({
+      where: { id: communityId },
+      data:
+        kind === "avatar"
+          ? { avatarStorageKey: null, avatarMimeType: null, avatarFileSize: null }
+          : { coverStorageKey: null, coverMimeType: null, coverFileSize: null },
+      include: communityInclude,
+    });
+    return { updated, previousKey };
   });
 
   if (previousKey && storage) {
@@ -1049,14 +1087,21 @@ export async function getCommunityImage(
   db: PrismaClient,
   communityId: string,
   kind: "avatar" | "cover",
-  storage: ObjectStorage | undefined
+  storage: ObjectStorage | undefined,
+  viewerId?: string
 ) {
   if (!storage) {
     throw new AppError(503, "STORAGE_UNAVAILABLE", "Image storage is temporarily unavailable.");
   }
 
   const row = await db.community.findUnique({
-    where: { id: communityId },
+    where: {
+      id: communityId, moderationStatus: "VISIBLE",
+      OR: [
+        { visibility: "PUBLIC" },
+        ...(viewerId ? [{ members: { some: { userId: viewerId, status: "ACTIVE" as const } } }] : []),
+      ],
+    },
     select: {
       avatarStorageKey: true,
       avatarMimeType: true,

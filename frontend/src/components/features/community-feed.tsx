@@ -8,6 +8,7 @@ import {
   ArrowCounterClockwise,
   ChatCircle,
   DotsThree,
+  Flag,
   Heart,
   Image as ImageIcon,
   Megaphone,
@@ -19,6 +20,7 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
+import { ReportSheet } from "@/components/features/report-sheet";
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import { Button } from "@/components/ui/button";
 import { formatExperienceDate } from "@/lib/date-time";
@@ -48,7 +50,13 @@ type LoadState = "loading" | "error" | "success";
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
-export function CommunityFeed({ community }: { community: CommunityDetail }) {
+export function CommunityFeed({
+  community,
+  signedIn = false,
+}: {
+  community: CommunityDetail;
+  signedIn?: boolean;
+}) {
   const reduce = useReducedMotion();
 
   const [posts, setPosts] = useState<CommunityPostItem[]>([]);
@@ -84,6 +92,11 @@ export function CommunityFeed({ community }: { community: CommunityDetail }) {
   const [commentText, setCommentText] = useState("");
   const [commentSubmitting, setCommentSubmitting] = useState(false);
   const [commentsTick, setCommentsTick] = useState(0);
+  const [reportTarget, setReportTarget] = useState<{
+    targetType: "COMMUNITY_POST" | "COMMUNITY_COMMENT";
+    targetId: string;
+    label: string;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -484,6 +497,7 @@ export function CommunityFeed({ community }: { community: CommunityDetail }) {
             const profileHref = post.author.username ? `/users/${post.author.username}` : null;
             const mediaUrl = resolveApiMediaUrl(post.media?.url);
             const hasActions = post.canEdit || post.canDelete || post.canPin;
+            const canReportPost = signedIn && !post.canEdit;
 
             return (
               <article key={post.id} className="grid gap-3 py-5 first:pt-1">
@@ -546,7 +560,7 @@ export function CommunityFeed({ community }: { community: CommunityDetail }) {
                     </div>
                   </div>
 
-                  {hasActions && (
+                  {(hasActions || canReportPost) && (
                     <div className="relative">
                       <button
                         type="button"
@@ -594,6 +608,23 @@ export function CommunityFeed({ community }: { community: CommunityDetail }) {
                             >
                               <Trash className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
                               <span>Delete</span>
+                            </button>
+                          )}
+                          {canReportPost && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setReportTarget({
+                                  targetType: "COMMUNITY_POST",
+                                  targetId: post.id,
+                                  label: "post",
+                                });
+                              }}
+                              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--danger)]"
+                            >
+                              <Flag className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+                              <span>Report post</span>
                             </button>
                           )}
                         </div>
@@ -805,16 +836,34 @@ export function CommunityFeed({ community }: { community: CommunityDetail }) {
                               {comment.content}
                             </p>
                           </div>
-                          {comment.canDelete && (
-                            <button
-                              type="button"
-                              aria-label="Delete comment"
-                              onClick={() => handleDeleteComment(comment.id)}
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-                            >
-                              <Trash className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
-                            </button>
-                          )}
+                          <div className="flex shrink-0 items-center gap-1">
+                            {signedIn && !comment.canDelete && (
+                              <button
+                                type="button"
+                                aria-label="Report comment"
+                                onClick={() =>
+                                  setReportTarget({
+                                    targetType: "COMMUNITY_COMMENT",
+                                    targetId: comment.id,
+                                    label: "comment",
+                                  })
+                                }
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--danger)]"
+                              >
+                                <Flag className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+                              </button>
+                            )}
+                            {comment.canDelete && (
+                              <button
+                                type="button"
+                                aria-label="Delete comment"
+                                onClick={() => handleDeleteComment(comment.id)}
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                              >
+                                <Trash className="h-3.5 w-3.5" weight="regular" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
@@ -850,6 +899,16 @@ export function CommunityFeed({ community }: { community: CommunityDetail }) {
           </div>
         )}
       </AnimatePresence>
+
+      {reportTarget && (
+        <ReportSheet
+          open
+          targetType={reportTarget.targetType}
+          targetId={reportTarget.targetId}
+          targetLabel={reportTarget.label}
+          onClose={() => setReportTarget(null)}
+        />
+      )}
     </div>
   );
 }

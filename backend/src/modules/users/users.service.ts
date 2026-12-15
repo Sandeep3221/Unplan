@@ -1,11 +1,13 @@
 import type { Prisma, PrismaClient } from "../../generated/prisma/client.ts";
 import type { TemporalState } from "../experiences/experiences.service.ts";
+import { AppError } from "../../lib/http-error.ts";
 import { recordNotificationEvent } from "../notifications/notifications.events.ts";
 import type { Identity } from "../auth/neon.ts";
 import type { ProfileChanges } from "./validation.ts";
 
 const profileFields = {
   username: true, displayName: true, email: true, bio: true, profileImageUrl: true,
+  role: true, status: true,
   onboardingComplete: true, location: true,
   interests: { select: { interest: { select: { id: true, slug: true, name: true } } },
     orderBy: { interest: { name: "asc" } } },
@@ -13,14 +15,14 @@ const profileFields = {
 
 export async function syncIdentity(db: PrismaClient, identity: Identity) {
   const existing = await db.user.findUnique({
-    where: { neonIdentityId: identity.sub }, select: { id: true, email: true, status: true },
+    where: { neonIdentityId: identity.sub }, select: { id: true, email: true, status: true, role: true },
   });
   if (existing && (existing.email === identity.email || existing.status !== "ACTIVE")) return existing;
   return db.user.upsert({
     where: { neonIdentityId: identity.sub },
     create: { neonIdentityId: identity.sub, email: identity.email },
     update: { email: identity.email },
-    select: { id: true, status: true },
+    select: { id: true, status: true, role: true },
   });
 }
 
@@ -31,6 +33,15 @@ export function readProfile(db: PrismaClient, userId: string) {
 export function saveProfile(db: PrismaClient, userId: string, changes: ProfileChanges, complete: boolean) {
   const { interestIds, ...fields } = changes;
   return db.$transaction(async tx => {
+    if (fields.locationId) {
+      const loc = await tx.location.findUnique({
+        where: { id: fields.locationId },
+        select: { id: true, isActive: true },
+      });
+      if (!loc || !loc.isActive) {
+        throw new AppError(400, "INVALID_LOCATION", "Choose an active location.");
+      }
+    }
     // Updating the parent first serializes concurrent replacements of its interest list.
     const prior = await tx.user.update({
       where: { id: userId, status: "ACTIVE" },
@@ -147,8 +158,12 @@ export async function readPublicProfile(
       where: {
         hostId: user.id,
         status: "PUBLISHED",
+        moderationStatus: "VISIBLE",
         endsAt: { gt: now },
-        OR: [{ communityId: null }, { community: { visibility: "PUBLIC" } }],
+        OR: [
+          { communityId: null },
+          { community: { visibility: "PUBLIC", moderationStatus: "VISIBLE" } },
+        ],
       },
       include: publicHostedInclude,
       orderBy: [{ startsAt: "asc" }, { publishedAt: "desc" }],
@@ -158,7 +173,7 @@ export async function readPublicProfile(
       where: {
         userId: user.id,
         status: "ACTIVE",
-        community: { visibility: "PUBLIC", status: "ACTIVE" },
+        community: { visibility: "PUBLIC", status: "ACTIVE", moderationStatus: "VISIBLE" },
       },
       orderBy: [{ role: "asc" }, { joinedAt: "asc" }],
       take: 12,

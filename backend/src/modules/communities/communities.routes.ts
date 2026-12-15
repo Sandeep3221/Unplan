@@ -45,8 +45,8 @@ export function communitiesRouter(
   // Discovery, account memberships, and details
   router.get("/communities", optionalMember, controller.listPublic);
   router.get("/account/communities", ...memberGuards, controller.listMine);
-  router.get("/communities/:id/avatar", controller.getAvatar);
-  router.get("/communities/:id/cover", controller.getCover);
+  router.get("/communities/:id/avatar", optionalMember, controller.getAvatar);
+  router.get("/communities/:id/cover", optionalMember, controller.getCover);
   router.get("/communities/:slug", optionalMember, controller.getBySlug);
 
   // Community lifecycle & settings

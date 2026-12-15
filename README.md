@@ -14,9 +14,9 @@ Unplan helps people discover, host, and join real-world activities such as bike 
 Copy `.env.example` in each app (`backend/.env` and `frontend/.env.local`). Never commit secrets.
 
 - **Backend (`backend/.env`):** Set `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `CORS_ORIGINS`, and optional services: Neon Object Storage (`AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `STORAGE_BUCKET=uploads`), Neon Realtime (`NEON_REALTIME_URL`, `NEON_REALTIME_SECRET`), Web Push VAPID (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`), and notification worker tuning (`NOTIFICATION_WORKER_ENABLED`, `NOTIFICATION_POLL_INTERVAL_MS`, `REMINDER_POLL_INTERVAL_MS`, `NOTIFICATION_RETENTION_DAYS`).
-- **Frontend (`frontend/.env.local`):** Set `NEXT_PUBLIC_API_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`, and `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED`.
+- **Frontend (`frontend/.env.local`):** Set `NEXT_PUBLIC_API_URL`, `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET`, and `NEXT_PUBLIC_GOOGLE_AUTH_ENABLED`. Set `NEXT_PUBLIC_SITE_URL` for production canonicals and `NEON_REALTIME_URL` for the frontend CSP when Realtime is enabled.
 
-See [Security and Neon setup](docs/SECURITY.md) for detailed configuration steps.
+See [Security and Neon setup](docs/SECURITY.md) and the [deployment runbook](docs/DEPLOYMENT.md).
 
 ## Database Migrations & Seed
 
@@ -28,8 +28,11 @@ npm.cmd install
 npm.cmd run db:generate
 npm.cmd run db:migrate:deploy
 npm.cmd run db:seed
+npm.cmd run admin:bootstrap -- --username <existing-onboarded-username>
 npm.cmd run dev
 ```
+
+`admin:bootstrap` promotes an existing active, onboarded account to `SUPER_ADMIN` only if no `SUPER_ADMIN` exists yet, and records the action in `AdminAuditLog`.
 
 ## Run Frontend
 
@@ -52,6 +55,8 @@ npm.cmd run build
 ```
 
 In `backend/`, also run `npm.cmd run db:validate` and `npm.cmd test` (uses isolated PGlite and mocked storage).
+
+Both apps run on the [CI workflow](.github/workflows/ci.yml). The [browser and provider test plan](docs/E2E_TEST_PLAN.md) lists the fixtures and pending live checks. Review the [launch checklist](docs/LAUNCH_CHECKLIST.md) before release.
 
 ## Project Documentation
 

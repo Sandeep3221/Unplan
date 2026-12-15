@@ -19,7 +19,7 @@ export function AuthorizedMediaImage({
   priority?: boolean;
   fallback?: ReactNode;
 }) {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [media, setMedia] = useState<{ path: string; url: string } | null>(null);
 
   useEffect(() => {
     if (!apiPath) return;
@@ -32,7 +32,7 @@ export function AuthorizedMediaImage({
           return;
         }
         createdUrl = url;
-        setBlobUrl(url);
+        setMedia({ path: apiPath, url });
       })
       .catch(() => {
         // Fallback rendered cleanly
@@ -44,11 +44,11 @@ export function AuthorizedMediaImage({
     };
   }, [apiPath]);
 
-  if (blobUrl) {
+  if (media && media.path === apiPath) {
     return (
       <Image
         unoptimized
-        src={blobUrl}
+        src={media.url}
         alt={alt}
         fill
         sizes={sizes}

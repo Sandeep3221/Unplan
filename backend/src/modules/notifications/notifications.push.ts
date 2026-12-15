@@ -208,6 +208,38 @@ export function buildSafePushPayload(input: {
         tag: `msg-${input.conversationId ?? "inbox"}`,
         category: input.category,
       };
+    case "ACCOUNT_RESTRICTED":
+      return {
+        title: "Account update",
+        body: "An important account restriction notice is available.",
+        url: "/safety",
+        tag: "account-restricted",
+        category: input.category,
+      };
+    case "ACCOUNT_REACTIVATED":
+      return {
+        title: "Account update",
+        body: "Your Unplan account restriction status has been updated.",
+        url: "/safety",
+        tag: "account-reactivated",
+        category: input.category,
+      };
+    case "CONTENT_MODERATED":
+      return {
+        title: "Safety & moderation notice",
+        body: "Review an important moderation update in your safety centre.",
+        url: "/safety",
+        tag: "content-moderated",
+        category: input.category,
+      };
+    case "APPEAL_UPDATED":
+      return {
+        title: "Appeal update",
+        body: "There is an update on your moderation appeal.",
+        url: "/safety",
+        tag: "appeal-updated",
+        category: input.category,
+      };
     default:
       return {
         title: "Unplan notice",

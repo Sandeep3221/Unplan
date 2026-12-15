@@ -1,7 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import type { ReactNode } from "react";
 import localFont from "next/font/local";
 import { MotionProvider } from "@/components/ui/motion-primitives";
+import { ServiceWorkerRegistration } from "@/components/layout/service-worker-registration";
 import "./globals.css";
 
 const plusJakarta = localFont({
@@ -19,15 +21,28 @@ const jetbrainsMono = localFont({
 });
 
 export const metadata: Metadata = {
+  metadataBase: process.env.NEXT_PUBLIC_SITE_URL ? new URL(process.env.NEXT_PUBLIC_SITE_URL) : undefined,
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icons/unplan-192.png", apple: "/icons/unplan-192.png" },
   title: "Unplan - Local experiences and real-world plans",
   description:
     "Discover local experiences, meet like-minded people nearby, and make real-world plans worth remembering.",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export const viewport: Viewport = {
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#faf9f7" },
+    { media: "(prefers-color-scheme: dark)", color: "#0d0f13" },
+  ],
+};
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  await connection();
   return (
     <html lang="en" className={`${plusJakarta.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <body>
+        <ServiceWorkerRegistration />
         <MotionProvider>{children}</MotionProvider>
       </body>
     </html>

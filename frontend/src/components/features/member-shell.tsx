@@ -15,7 +15,9 @@ import {
   MagnifyingGlass,
   MapPin,
   PlusCircle,
+  ShieldCheck,
   SignOut,
+  SlidersHorizontal,
   User,
   UsersThree,
 } from "@phosphor-icons/react";
@@ -524,15 +526,37 @@ export function MemberShell({
                   )}
 
                   {!isOnboarding && (
-                    <Link
-                      role="menuitem"
-                      href="/home/profile"
-                      onClick={() => setMenuOpen(false)}
-                      className="mt-1 flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-                    >
-                      <User className="h-4 w-4" weight="regular" aria-hidden="true" />
-                      <span>My profile</span>
-                    </Link>
+                    <>
+                      <Link
+                        role="menuitem"
+                        href="/home/profile"
+                        onClick={() => setMenuOpen(false)}
+                        className="mt-1 flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                      >
+                        <User className="h-4 w-4" weight="regular" aria-hidden="true" />
+                        <span>My profile</span>
+                      </Link>
+                      <Link
+                        role="menuitem"
+                        href="/safety"
+                        onClick={() => setMenuOpen(false)}
+                        className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                      >
+                        <ShieldCheck className="h-4 w-4" weight="regular" aria-hidden="true" />
+                        <span>Safety & appeals</span>
+                      </Link>
+                      {profile?.role && profile.role !== "USER" && (
+                        <Link
+                          role="menuitem"
+                          href="/admin"
+                          onClick={() => setMenuOpen(false)}
+                          className="flex min-h-[42px] items-center gap-2.5 rounded-xl px-3 text-sm font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]/50"
+                        >
+                          <SlidersHorizontal className="h-4 w-4" weight="regular" aria-hidden="true" />
+                          <span>Admin Console</span>
+                        </Link>
+                      )}
+                    </>
                   )}
 
                   <button

@@ -14,7 +14,7 @@ self.addEventListener("push", (event) => {
       payload = {
         title: typeof parsed.title === "string" ? parsed.title : payload.title,
         body: typeof parsed.body === "string" ? parsed.body : payload.body,
-        url: typeof parsed.url === "string" && parsed.url.startsWith("/") ? parsed.url : "/notifications",
+        url: parsed.url,
         tag: typeof parsed.tag === "string" ? parsed.tag : payload.tag,
       };
     }
@@ -34,18 +34,14 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
 
-  const rawUrl = event.notification.data && event.notification.data.url;
-  const targetPath =
-    typeof rawUrl === "string" && rawUrl.startsWith("/") && !rawUrl.startsWith("//")
-      ? rawUrl
-      : "/notifications";
+  const targetPath = notificationUrl(event.notification.data?.url);
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windowClients) => {
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windowClients) => {
       for (const client of windowClients) {
         if ("focus" in client) {
-          client.navigate(targetPath);
-          return client.focus();
+          const navigated = await client.navigate(targetPath);
+          if (navigated) return navigated.focus();
         }
       }
       if (self.clients.openWindow) {
@@ -55,3 +51,22 @@ self.addEventListener("notificationclick", (event) => {
     })
   );
 });
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener("fetch", (event) => {
+  if (event.request.mode !== "navigate" || event.request.method !== "GET") return;
+  event.respondWith(fetch(event.request).catch(() => new Response(
+    '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Unplan</title><style>html{color-scheme:light dark}body{max-width:28rem;margin:12vh auto;padding:1.5rem;font:1rem system-ui}a{color:inherit}</style><main><h1>You’re offline</h1><p>Reconnect to view your plans and messages.</p><a href="/">Try again</a></main></html>',
+    { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'" } }
+  )));
+});
+
+function notificationUrl(path) {
+  if (typeof path === "string" && path.startsWith("/") && URL.canParse(path, self.location.origin)) {
+    const url = new URL(path, self.location.origin);
+    if (url.origin === self.location.origin) return url.href;
+  }
+  return new URL("/notifications", self.location.origin).href;
+}

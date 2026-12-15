@@ -10,4 +10,6 @@ dist/
 coverage/
 .vercel/
 frontend/next-env.d.ts
+frontend/test-results/
+frontend/playwright-report/
 backend/src/generated/prisma/

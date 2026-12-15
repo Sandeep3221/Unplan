@@ -9,12 +9,12 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "playwright test",
     "lint": "eslint . --max-warnings=0",
     "type-check": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "^5.3.1",
-    "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@neon/auth": "0.8.2",
     "@neon/realtime": "^0.2.3",
     "@phosphor-icons/react": "^2.1.10",
@@ -24,6 +24,7 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "@tailwindcss/postcss": "4.3.3",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",

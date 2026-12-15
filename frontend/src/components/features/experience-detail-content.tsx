@@ -18,6 +18,7 @@ import {
   LocalScheduleText,
 } from "@/components/features/experience-detail-actions";
 import { ExperienceParticipationPanel } from "@/components/features/experience-participation-panel";
+import { ReportSheet } from "@/components/features/report-sheet";
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import { resolveApiMediaUrl } from "@/services/experiences";
 import type { PublicExperience } from "@/types/experience";
@@ -54,7 +55,16 @@ export function ExperienceDetailContent({ experience }: { experience: PublicExpe
           <span>{experience.community ? experience.community.name : "Discover"}</span>
         </Link>
 
-        <ExperienceShareButton title={experience.title || "Unplan experience"} />
+        <div className="flex items-center gap-1.5">
+          {!experience.isHost && (
+            <ReportSheet
+              targetType="EXPERIENCE"
+              targetId={experience.id}
+              targetLabel="experience"
+            />
+          )}
+          <ExperienceShareButton title={experience.title || "Unplan experience"} />
+        </div>
       </div>
 
       {(isCancelled || isCompleted || isOngoing) && (
@@ -236,6 +246,17 @@ export function ExperienceDetailContent({ experience }: { experience: PublicExpe
               </p>
             </section>
           )}
+
+          <section className="grid gap-1.5 py-6 text-xs leading-relaxed text-[var(--ink-muted)]">
+            <p className="font-semibold text-[var(--ink-secondary)]">Personal safety reminder</p>
+            <p>
+              Hosts are fellow community members and are not individually verified by Unplan. Always make your own personal safety arrangements when meeting people in person and read our{" "}
+              <Link href="/guidelines" className="font-semibold text-[var(--accent)] hover:underline">
+                Community & Safety Guidelines
+              </Link>
+              .
+            </p>
+          </section>
         </div>
 
         <ExperienceParticipationPanel experience={experience} />

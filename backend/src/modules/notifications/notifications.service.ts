@@ -155,22 +155,23 @@ export async function listMyNotifications(
             slug: true,
             title: true,
             status: true,
+            moderationStatus: true,
             hostId: true,
             communityId: true,
-            community: { select: { id: true, visibility: true } },
+            community: { select: { id: true, visibility: true, moderationStatus: true } },
           },
         })
       : Promise.resolve([]),
     commIds.length
       ? db.community.findMany({
           where: { id: { in: commIds } },
-          select: { id: true, slug: true, name: true, visibility: true, status: true },
+          select: { id: true, slug: true, name: true, visibility: true, status: true, moderationStatus: true },
         })
       : Promise.resolve([]),
     postIds.length
       ? db.communityPost.findMany({
           where: { id: { in: postIds } },
-          select: { id: true, communityId: true },
+          select: { id: true, communityId: true, moderationStatus: true },
         })
       : Promise.resolve([]),
     convIds.length
@@ -247,12 +248,16 @@ export async function listMyNotifications(
     const expAccessible = Boolean(
       exp &&
         exp.status !== "DRAFT" &&
+        exp.moderationStatus === "VISIBLE" &&
+        exp.community?.moderationStatus !== "HIDDEN" &&
         (exp.community?.visibility !== "PRIVATE" ||
           exp.hostId === userId ||
           expClubMember?.status === "ACTIVE")
     );
     const commAccessible = Boolean(
-      comm && (comm.visibility === "PUBLIC" || commMember?.status === "ACTIVE")
+      comm &&
+        comm.moderationStatus === "VISIBLE" &&
+        (comm.visibility === "PUBLIC" || commMember?.status === "ACTIVE")
     );
     const convAccessible = Boolean(
       conv &&
@@ -457,6 +462,30 @@ export async function listMyNotifications(
         title = "Welcome to Unplan";
         body = "Your profile is ready. Discover activities and clubs across North Bengal.";
         targetHref = "/home/discover";
+        isResourceAccessible = true;
+        break;
+      case "ACCOUNT_RESTRICTED":
+        title = "Account restriction notice";
+        body = "A platform restriction was placed on your account. Review details and appeal options.";
+        targetHref = "/safety";
+        isResourceAccessible = true;
+        break;
+      case "ACCOUNT_REACTIVATED":
+        title = "Account access updated";
+        body = "Your account restriction or suspension has been lifted.";
+        targetHref = "/safety";
+        isResourceAccessible = true;
+        break;
+      case "CONTENT_MODERATED":
+        title = "Content moderation notice";
+        body = "Platform moderators reviewed and removed or hid content linked to your account.";
+        targetHref = "/safety";
+        isResourceAccessible = true;
+        break;
+      case "APPEAL_UPDATED":
+        title = "Appeal status updated";
+        body = "A staff reviewer updated your moderation appeal.";
+        targetHref = "/safety";
         isResourceAccessible = true;
         break;
     }

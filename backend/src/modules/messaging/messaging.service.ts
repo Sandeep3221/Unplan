@@ -8,6 +8,7 @@ import {
   markConversationMessageNotificationsRead,
   recordNotificationEvent,
 } from "../notifications/notifications.events.ts";
+import { assertNoActiveRestriction } from "../moderation/restrictions.ts";
 import {
   conversationAccessInclude,
   evaluateConversationAccess,
@@ -50,6 +51,7 @@ const messageInclude = {
       seq: true,
       content: true,
       deletedAt: true,
+      moderatedAt: true,
       type: true,
       sender: { select: { username: true, displayName: true } },
     },
@@ -59,8 +61,10 @@ const messageInclude = {
 type MessageRow = Prisma.MessageGetPayload<{ include: typeof messageInclude }>;
 
 function formatMessageDto(row: MessageRow) {
-  const isDeleted = Boolean(row.deletedAt);
-  const replyDeleted = Boolean(row.replyToMessage?.deletedAt);
+  const isModerated = Boolean(row.moderatedAt);
+  const isDeleted = Boolean(row.deletedAt) || isModerated;
+  const replyModerated = Boolean(row.replyToMessage?.moderatedAt);
+  const replyDeleted = Boolean(row.replyToMessage?.deletedAt) || replyModerated;
 
   return {
     id: row.id,
@@ -75,6 +79,7 @@ function formatMessageDto(row: MessageRow) {
       profileImageUrl: row.sender.profileImageUrl,
     },
     isDeleted,
+    isModerated,
     attachments: isDeleted
       ? []
       : row.attachments.map((att) => ({
@@ -186,6 +191,7 @@ export async function createOrOpenDirectConversation(
   senderId: string,
   input: DirectConversationInput
 ) {
+  await assertNoActiveRestriction(db, senderId, "MESSAGING_RESTRICTION", "start direct messages");
   const identifier = input.recipientId ?? input.recipientUsername ?? "";
   const target = await resolveTargetUser(db, identifier);
 
@@ -344,11 +350,17 @@ export async function ensureExperienceConversation(
       id: true,
       hostId: true,
       status: true,
-      community: { select: { id: true, visibility: true } },
+      moderationStatus: true,
+      community: { select: { id: true, visibility: true, moderationStatus: true } },
     },
   });
 
-  if (!experience || experience.status === "DRAFT") {
+  if (
+    !experience ||
+    experience.status === "DRAFT" ||
+    experience.moderationStatus === "HIDDEN" ||
+    experience.community?.moderationStatus === "HIDDEN"
+  ) {
     throw new AppError(404, "EXPERIENCE_NOT_FOUND", "Experience not found.");
   }
 
@@ -408,9 +420,9 @@ export async function ensureCommunityConversation(
 ) {
   const community = await db.community.findUnique({
     where: { id: communityId },
-    select: { id: true, ownerId: true, status: true },
+    select: { id: true, ownerId: true, status: true, moderationStatus: true },
   });
-  if (!community) {
+  if (!community || community.moderationStatus === "HIDDEN") {
     throw new AppError(404, "COMMUNITY_NOT_FOUND", "Community not found.");
   }
 
@@ -476,6 +488,9 @@ export async function respondToDirectRequest(
   userId: string,
   decision: "ACCEPTED" | "DECLINED"
 ) {
+  if (decision === "ACCEPTED") {
+    await assertNoActiveRestriction(db, userId, "MESSAGING_RESTRICTION", "accept message requests");
+  }
   return db.$transaction(async (tx) => {
     const existing = await tx.conversation.findUnique({
       where: { id: conversationId },
@@ -616,7 +631,9 @@ async function resolveAccessibleMemberConversations(
       });
     } else if (c.type === "EXPERIENCE" && c.experience) {
       const exp = c.experience;
-      if (exp.status === "DRAFT") continue;
+      if (exp.status === "DRAFT" || exp.moderationStatus === "HIDDEN" || exp.community?.moderationStatus === "HIDDEN") {
+        continue;
+      }
       if (exp.hostId !== userId && !confirmedExpIds.has(exp.id)) continue;
       if (exp.community?.visibility === "PRIVATE" && !activeClubIds.has(exp.community.id)) {
         continue;
@@ -640,6 +657,7 @@ async function resolveAccessibleMemberConversations(
       });
     } else if (c.type === "COMMUNITY" && c.community) {
       const comm = c.community;
+      if (comm.moderationStatus === "HIDDEN") continue;
       if (!activeClubIds.has(comm.id)) continue;
       const archived = comm.status === "ARCHIVED";
       valid.push({
@@ -694,7 +712,10 @@ export async function listMyConversations(
     return true;
   });
 
-  const conversationIds = filteredByTab.map((entry) => entry.evaluation.conversation.id);
+  const skip = (query.page - 1) * query.limit;
+  // Text search still needs the latest preview from every accessible candidate.
+  const candidates = query.q ? filteredByTab : filteredByTab.slice(skip, skip + query.limit);
+  const conversationIds = candidates.map((entry) => entry.evaluation.conversation.id);
   const unreadMap = new Map<string, number>();
   const latestMsgMap = new Map<
     string,
@@ -720,6 +741,7 @@ export async function listMyConversations(
         WHERE m."conversationId" = ANY(${conversationIds}::uuid[])
           AND m."senderId" <> ${userId}::uuid
           AND m."deletedAt" IS NULL
+          AND m."moderatedAt" IS NULL
           AND m.seq > cm."lastReadSeq"
         GROUP BY m."conversationId"
       `,
@@ -731,31 +753,38 @@ export async function listMyConversations(
           type: string;
           content: string | null;
           deletedAt: Date | null;
+          moderatedAt: Date | null;
           senderUsername: string | null;
           senderDisplayName: string | null;
           createdAt: Date;
         }>
       >`
-        SELECT DISTINCT ON (m."conversationId")
+        SELECT
           m."conversationId" AS "conversationId",
           m.id,
           m.seq,
           m.type::text AS type,
           m.content,
           m."deletedAt" AS "deletedAt",
+          m."moderatedAt" AS "moderatedAt",
           u.username AS "senderUsername",
           u."displayName" AS "senderDisplayName",
           m."createdAt" AS "createdAt"
-        FROM "public"."Message" m
+        FROM unnest(${conversationIds}::uuid[]) AS selected(id)
+        JOIN LATERAL (
+          SELECT "conversationId", id, seq, type, content, "deletedAt", "moderatedAt", "senderId", "createdAt"
+          FROM "public"."Message"
+          WHERE "conversationId" = selected.id
+          ORDER BY seq DESC
+          LIMIT 1
+        ) m ON true
         JOIN "public"."User" u ON u.id = m."senderId"
-        WHERE m."conversationId" = ANY(${conversationIds}::uuid[])
-        ORDER BY m."conversationId", m.seq DESC
       `,
     ]);
 
     for (const r of unreadRows) unreadMap.set(r.conversationId, r.unreadCount);
     for (const r of latestRows) {
-      const deleted = Boolean(r.deletedAt);
+      const deleted = Boolean(r.deletedAt || r.moderatedAt);
       latestMsgMap.set(r.conversationId, {
         id: r.id,
         seq: r.seq,
@@ -769,7 +798,7 @@ export async function listMyConversations(
     }
   }
 
-  let mapped = filteredByTab.map(({ evaluation }) => {
+  let mapped = candidates.map(({ evaluation }) => {
     const meta = formatConversationMeta(evaluation, userId);
     return {
       ...meta,
@@ -788,10 +817,9 @@ export async function listMyConversations(
     );
   }
 
-  const total = mapped.length;
+  const total = query.q ? mapped.length : filteredByTab.length;
   const totalPages = Math.max(1, Math.ceil(total / query.limit));
-  const skip = (query.page - 1) * query.limit;
-  const paged = mapped.slice(skip, skip + query.limit);
+  const paged = query.q ? mapped.slice(skip, skip + query.limit) : mapped;
 
   return {
     items: paged,
@@ -840,6 +868,7 @@ export async function getUnreadCount(db: PrismaClient, userId: string) {
       WHERE m."conversationId" = ANY(${activeIds}::uuid[])
         AND m."senderId" <> ${userId}::uuid
         AND m."deletedAt" IS NULL
+        AND m."moderatedAt" IS NULL
         AND m.seq > cm."lastReadSeq"
       GROUP BY m."conversationId"
     `;
@@ -937,6 +966,7 @@ export async function stageMessageAttachment(
   fileBuffer: Buffer,
   storage: ObjectStorage | undefined
 ) {
+  await assertNoActiveRestriction(db, userId, "MESSAGING_RESTRICTION", "upload message attachments");
   if (!storage) {
     throw new AppError(503, "STORAGE_UNAVAILABLE", "Image storage is temporarily unavailable.");
   }
@@ -1003,6 +1033,7 @@ export async function getConversationAttachment(
   userId: string,
   storage: ObjectStorage | undefined
 ) {
+  await assertNoActiveRestriction(db, userId, "MESSAGING_RESTRICTION", "upload message attachments");
   if (!storage) {
     throw new AppError(503, "STORAGE_UNAVAILABLE", "Image storage is temporarily unavailable.");
   }
@@ -1015,11 +1046,16 @@ export async function getConversationAttachment(
       conversationId: true,
       storageKey: true,
       mimeType: true,
-      message: { select: { deletedAt: true } },
+      message: { select: { deletedAt: true, moderatedAt: true } },
     },
   });
 
-  if (!attachment || attachment.messageId !== messageId || attachment.message?.deletedAt) {
+  if (
+    !attachment ||
+    attachment.messageId !== messageId ||
+    attachment.message?.deletedAt ||
+    attachment.message?.moderatedAt
+  ) {
     throw new AppError(404, "ATTACHMENT_NOT_FOUND", "Attachment not found.");
   }
 
@@ -1042,6 +1078,7 @@ export async function sendMessage(
   userId: string,
   input: SendMessageInput
 ) {
+  await assertNoActiveRestriction(db, userId, "MESSAGING_RESTRICTION", "send messages");
   const cleanContent = input.content?.trim() || null;
   const uniqueAttachmentIds = input.attachmentIds ? [...new Set(input.attachmentIds)] : [];
 
@@ -1233,6 +1270,7 @@ export async function editMessage(
   userId: string,
   input: EditMessageInput
 ) {
+  await assertNoActiveRestriction(db, userId, "MESSAGING_RESTRICTION", "edit messages");
   return db.$transaction(async (tx) => {
     const evaluation = await loadAuthorizedConversation(tx, conversationId, userId, false);
     if (!evaluation.canWrite) {
@@ -1245,13 +1283,23 @@ export async function editMessage(
 
     const existing = await tx.message.findUnique({
       where: { id: messageId },
-      select: { id: true, conversationId: true, senderId: true, createdAt: true, deletedAt: true },
+      select: {
+        id: true,
+        conversationId: true,
+        senderId: true,
+        createdAt: true,
+        deletedAt: true,
+        moderatedAt: true,
+      },
     });
     if (!existing || existing.conversationId !== conversationId) {
       throw new AppError(404, "MESSAGE_NOT_FOUND", "Message not found.");
     }
     if (existing.senderId !== userId) {
       throw new AppError(403, "FORBIDDEN", "You can only edit your own messages.");
+    }
+    if (existing.moderatedAt) {
+      throw new AppError(403, "CONTENT_MODERATED", "Moderated messages cannot be edited.");
     }
     if (existing.deletedAt) {
       throw new AppError(409, "MESSAGE_DELETED", "Deleted messages cannot be edited.");
@@ -1307,6 +1355,9 @@ export async function deleteMessage(
     }
     if (existing.senderId !== userId) {
       throw new AppError(403, "FORBIDDEN", "You can only delete your own messages.");
+    }
+    if (existing.moderatedAt) {
+      throw new AppError(403, "CONTENT_MODERATED", "This message was already removed by moderation.");
     }
     if (existing.deletedAt) {
       throw new AppError(409, "MESSAGE_ALREADY_DELETED", "This message is already deleted.");
@@ -1494,7 +1545,7 @@ export async function getConversationRealtimeDescriptor(
   if (!realtime) {
     return { enabled: false as const, url: null, sealedQuery: null };
   }
-  const sealedQuery = await realtime.sealConversationSignal(conversationId);
+  const sealedQuery = await realtime.sealConversationSignal(conversationId, userId);
   return {
     enabled: true as const,
     url: realtime.url,

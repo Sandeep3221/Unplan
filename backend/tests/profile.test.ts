@@ -14,7 +14,8 @@ import { onboarding, profileUpdate } from "../src/modules/users/validation.ts";
 import { readProfile, saveProfile, syncIdentity } from "../src/modules/users/users.service.ts";
 
 test("health and private HTTP boundaries without a session", async () => {
-  const app = createApp({ corsOrigins: [], logger: pino({level:"silent"}), checkDatabase: async () => false });
+  let databaseReady = false;
+  const app = createApp({ corsOrigins: [], logger: pino({level:"silent"}), checkDatabase: async () => databaseReady });
   const server = app.listen(0, "127.0.0.1");
   try {
     await once(server, "listening");
@@ -23,9 +24,13 @@ test("health and private HTTP boundaries without a session", async () => {
     const api = "http://127.0.0.1:" + address.port + "/api/v1";
     assert.equal((await fetch(api + "/health")).status, 200);
     assert.equal((await fetch(api + "/ready")).status, 503);
+    databaseReady = true;
+    assert.equal((await fetch(api + "/ready")).status, 200);
     for (const authorization of ["", "Bearer invalid"]) {
       const res = await fetch(api + "/account/me", {headers: { authorization }});
       assert.equal(res.status, 401);
+      assert.match(res.headers.get("cache-control") ?? "", /no-store/);
+      assert.match(res.headers.get("vary") ?? "", /Authorization/i);
       assert.deepEqual(await res.json(), {success: false, error: {code: "UNAUTHORIZED", message: "Sign in to continue."}});
     }
   } finally { server.closeAllConnections(); server.close(); }

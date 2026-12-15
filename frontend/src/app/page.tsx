@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Compass, MapPin, Sparkle } from "@phosphor-icons/react/ssr";
@@ -31,12 +33,19 @@ const howItWorksSteps = [
   },
 ];
 
-export default function HomePage() {
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
+export default async function HomePage() {
+  const site = process.env.NEXT_PUBLIC_SITE_URL;
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const siteData = site ? JSON.stringify({ "@context": "https://schema.org", "@type": "WebSite", name: "Unplan", url: site }).replace(/</g, "\\u003c") : null;
   return (
     <div className="min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)]">
+      {siteData && <script type="application/ld+json" nonce={nonce} dangerouslySetInnerHTML={{ __html: siteData }} />}
+      <a className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:m-3 focus:bg-[var(--surface)] focus:p-3" href="#main-content">Skip to content</a>
       <PublicNav />
 
-      <main>
+      <main id="main-content" tabIndex={-1}>
         {/* Asymmetric Split Hero */}
         <section className="mx-auto max-w-7xl px-4 pb-16 pt-10 sm:px-6 lg:px-8 lg:pb-24 lg:pt-14">
           <div className="grid items-center gap-10 lg:grid-cols-[1.02fr_1fr] lg:gap-14">

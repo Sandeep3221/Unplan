@@ -71,7 +71,7 @@ export function createExperiencesController(
     );
     res.set({
       "Content-Type": media.mimeType,
-      "Cache-Control": res.locals.userId ? "private, no-store" : "public, max-age=300",
+      "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     });
     res.status(200).send(media.body);
