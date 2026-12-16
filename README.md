@@ -1,5 +1,7 @@
 # Unplan
 
+
+
 Unplan helps people discover, host, and join real-world activities such as bike rides, treks, jam sessions, meetups, workshops, and sports. North Bengal is the initial launch region.
 
 ## Prerequisites
