@@ -6,6 +6,9 @@ Unplan helps people discover, host, and join real-world activities such as bike 
 
 ## Prerequisites
 
+
+
+
 - Node.js 24 LTS and npm.
 - PostgreSQL database (local or Neon PostgreSQL branch) for readiness and migrations.
 - Neon Auth configuration for sign-in and verified sessions.
