@@ -109,6 +109,21 @@ export async function processImage(
   }
 }
 
-export async function processCoverImage(input: Buffer): Promise<ProcessedImage> {
-  return processImage(input, { outputMaxSide: 1920, label: "Cover image" });
+export interface ProcessedCover extends ProcessedImage {
+  /** Smaller WebP copy for cards and list rows. */
+  card: Buffer;
+}
+
+export async function processCoverImage(input: Buffer): Promise<ProcessedCover> {
+  const cover = await processImage(input, { outputMaxSide: 1920, label: "Cover image" });
+  const card = await sharp(cover.buffer)
+    .resize({ width: 800, height: 800, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 75 })
+    .toBuffer();
+  return { ...cover, card };
+}
+
+export async function processAvatarImage(input: Buffer): Promise<Buffer> {
+  const image = await processImage(input, { outputMaxSide: 1024, label: "Profile photo" });
+  return sharp(image.buffer).resize({ width: 320, height: 320, fit: "cover" }).webp({ quality: 82 }).toBuffer();
 }

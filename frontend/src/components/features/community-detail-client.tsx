@@ -827,7 +827,7 @@ export function CommunityDetailClient({
                                 <Image
                                   unoptimized
                                   referrerPolicy="no-referrer"
-                                  src={m.user.profileImageUrl}
+                                  src={resolveApiMediaUrl(m.user.profileImageUrl)!}
                                   alt={mName}
                                   fill
                                   className="object-cover"

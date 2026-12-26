@@ -19,6 +19,7 @@ import {
   updateAdminLocation,
   updatePlatformUserRole,
 } from "./admin.service.ts";
+import { clearCatalogCache } from "../experiences/experiences.service.ts";
 import {
   adminCommunitiesQuery,
   adminExperiencesQuery,
@@ -112,6 +113,7 @@ export function makeAdminController(db: PrismaClient) {
   const postCategory: RequestHandler = async (req, res) => {
     const input = createCategoryInput.parse(req.body);
     const created = await createAdminCategory(db, res.locals.userId, input, getRequestId(res));
+    clearCatalogCache(db);
     sendSuccess(res, created, 201);
   };
 
@@ -119,6 +121,7 @@ export function makeAdminController(db: PrismaClient) {
     const { id } = uuidParam.parse(req.params);
     const input = updateCategoryInput.parse(req.body);
     const updated = await updateAdminCategory(db, id, res.locals.userId, input, getRequestId(res));
+    clearCatalogCache(db);
     sendSuccess(res, updated);
   };
 
@@ -129,6 +132,7 @@ export function makeAdminController(db: PrismaClient) {
   const postLocation: RequestHandler = async (req, res) => {
     const input = createLocationInput.parse(req.body);
     const created = await createAdminLocation(db, res.locals.userId, input, getRequestId(res));
+    clearCatalogCache(db);
     sendSuccess(res, created, 201);
   };
 
@@ -136,6 +140,7 @@ export function makeAdminController(db: PrismaClient) {
     const { id } = uuidParam.parse(req.params);
     const input = updateLocationInput.parse(req.body);
     const updated = await updateAdminLocation(db, id, res.locals.userId, input, getRequestId(res));
+    clearCatalogCache(db);
     sendSuccess(res, updated);
   };
 

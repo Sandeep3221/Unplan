@@ -79,6 +79,7 @@ test("clearing auth drops in-flight tokens and an identity change cannot reuse t
     return Promise.resolve({ data: { token: jwt("member-b") } });
   });
   const former = manager.getBearerToken();
+  await new Promise((started) => setImmediate(started));
   manager.clearBearerToken();
   manager.setBearerIdentity("member-b");
   resolve({ data: { token: jwt("member-a") } });

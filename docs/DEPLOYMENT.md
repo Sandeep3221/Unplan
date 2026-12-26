@@ -13,6 +13,15 @@ Use Node.js 24 or newer, HTTPS on both origins, a Next.js host supporting reques
 
 Review the branch-specific Auth trusted origins, redirect URLs and email verification settings in Neon. Verify cookie attributes in an HTTPS browser. Verify actual project restore windows and size the application pool and process count for the Neon connection limits. [Neon Auth production checklist](https://neon.com/docs/auth/guides/production-checklist), [Neon pooling](https://neon.com/docs/connect/connection-pooling), [Neon Realtime](https://neon.com/docs/realtime/how-it-works).
 
+## Regions
+
+Keep the API, the database and page rendering in one region. Each database query waits for a round trip between the API host and PostgreSQL.
+
+- Neon runs in Singapore (`ap-southeast-1`).
+- `frontend/vercel.json` renders pages in Singapore (`sin1`). It applies when Vercel's root directory is `frontend`.
+- On 26 December 2026 the Render service resolved to `gcp-us-west1`, and one query added about 210 ms. Render cannot move an existing service, so create a new web service in Singapore with the same settings, update `NEXT_PUBLIC_API_URL` in Vercel, redeploy the frontend and then remove the old service.
+- A sleeping API host delays the first visitor and pauses reminders. The first request after a quiet spell took 24.5 seconds. Use an always-on instance. An always-on notification worker also keeps the Neon compute awake, so check the plan's compute allowance.
+
 ## Startup and rollback
 
 1. On an approved isolated branch, review existing migration status and test the complete migration chain. Review a backup and restore before the target migration. Apply reviewed pending migrations with npm run db:migrate:deploy from backend using the direct target URL under operator control. Keep Phase 8 migration 20261215000200_trust_safety_admin in the chain. Phase 9 adds no schema migration.

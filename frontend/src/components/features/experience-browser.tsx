@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type MouseEvent } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { categoriesQuery, discoveryFreshMs, hasPrivateDiscoveryData, locationsQuery, memberKey, updateDiscoveryBookmark, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -19,6 +20,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { LiveExperienceCard } from "@/components/features/experience-card";
 import { InterestIcon } from "@/lib/interests";
 import { Modal } from "@/components/ui/modal";
+import { SlowLoadingNote } from "@/components/ui/slow-loading-note";
 import { inputBaseClasses } from "@/components/ui/field";
 import {
   listPublicExperiences,
@@ -54,6 +56,10 @@ const sortOptions: { value: SortValue; label: string }[] = [
   { value: "newest", label: "Newest" },
 ];
 
+function readOption<T extends string>(options: { value: T; label: string }[], value: string | null, fallback: T): T {
+  return options.find((option) => option.value === value)?.value ?? fallback;
+}
+
 export function ExperienceBrowser({
   mode,
   profile,
@@ -69,13 +75,16 @@ export function ExperienceBrowser({
   const queryClient = useQueryClient();
   const identity = useMemberIdentity();
 
-  const [locationId, setLocationId] = useState(defaultTownId);
-  const [categorySlug, setCategorySlug] = useState("");
-  const [typeFilter, setTypeFilter] = useState<ExperienceType | "">("");
-  const [timeframe, setTimeframe] = useState<TimeframeValue>("upcoming");
-  const [sort, setSort] = useState<SortValue>("upcoming");
-  const [searchInput, setSearchInput] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
+  // Filters start from the URL so that Back, refresh and shared links keep them.
+  const params = useSearchParams();
+  const town = params.get("town");
+  const [locationId, setLocationId] = useState(town === "all" ? "" : town ?? defaultTownId);
+  const [categorySlug, setCategorySlug] = useState(params.get("category") ?? "");
+  const [typeFilter, setTypeFilter] = useState(readOption(formatOptions, params.get("format"), ""));
+  const [timeframe, setTimeframe] = useState(readOption(timeframeOptions, params.get("when"), "upcoming"));
+  const [sort, setSort] = useState(readOption(sortOptions, params.get("sort"), "upcoming"));
+  const [searchInput, setSearchInput] = useState((params.get("q") ?? "").slice(0, 80));
+  const [searchQuery, setSearchQuery] = useState(searchInput);
 
   // Mobile filter sheet staged state
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -91,6 +100,22 @@ export function ExperienceBrowser({
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (locationId !== defaultTownId) next.set("town", locationId || "all");
+    if (categorySlug) next.set("category", categorySlug);
+    if (typeFilter) next.set("format", typeFilter);
+    if (timeframe !== "upcoming") next.set("when", timeframe);
+    if (sort !== "upcoming") next.set("sort", sort);
+    if (searchQuery) next.set("q", searchQuery);
+    const query = next.toString();
+    if (query !== window.location.search.slice(1)) {
+      // Keeping the router's own state updates only the address. A new state would make
+      // Next.js handle this as a navigation and cancel a tab change already in progress.
+      window.history.replaceState(window.history.state, "", `/home/${mode}${query ? `?${query}` : ""}`);
+    }
+  }, [categorySlug, defaultTownId, locationId, mode, searchQuery, sort, timeframe, typeFilter]);
+
   const filters = { locationId, category: categorySlug, type: typeFilter, q: searchQuery, timeframe, sort };
   const feed = useInfiniteQuery({
     queryKey: memberKey(identity, "discover", filters),
@@ -98,6 +123,7 @@ export function ExperienceBrowser({
     initialPageParam: 1,
     getNextPageParam: (last) => last.pagination.hasMore ? last.pagination.page + 1 : undefined,
     staleTime: discoveryFreshMs,
+    placeholderData: keepPreviousData,
     meta: { mixedAccess: true },
     refetchOnWindowFocus: (query) => hasPrivateDiscoveryData(query) ? "always" : true,
     refetchInterval: (query) => hasPrivateDiscoveryData(query) ? 30_000 : false,
@@ -217,7 +243,7 @@ export function ExperienceBrowser({
             {mode === "explore" ? "Explore" : activeTownName ? `In ${activeTownName}` : "Discover"}
           </span>
         </h1>
-        <nav aria-label="Discovery area" className="flex shrink-0 items-center gap-2 md:hidden">
+        <nav aria-label="Discovery area" className="flex shrink-0 items-center gap-2">
           {([{ path: "discover", label: "Nearby" }, { path: "explore", label: "Explore" }] as const).map(({ path, label }) => (
             <Link key={path} href={`/home/${path}`} aria-current={mode === path ? "page" : undefined}
               className={`inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-semibold transition-colors active:bg-[var(--surface-tint)] ${
@@ -289,6 +315,7 @@ export function ExperienceBrowser({
           aria-label="Loading experiences"
           className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3"
         >
+          <div className="col-span-full empty:hidden"><SlowLoadingNote /></div>
           {[1, 2, 3].map((idx) => (
             <div key={idx} className="grid gap-3">
               <div className="aspect-[4/3] w-full animate-pulse rounded-xl bg-[var(--surface-subtle)]" />
@@ -371,7 +398,10 @@ export function ExperienceBrowser({
       )}
 
       {loadState === "success" && items.length > 0 && (
-        <div className="grid gap-3 md:gap-5">
+        <div
+          aria-busy={feed.isPlaceholderData || undefined}
+          className={`grid gap-3 transition-opacity duration-200 md:gap-5 ${feed.isPlaceholderData ? "opacity-60" : ""}`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-x-3 text-xs font-medium text-[var(--ink-secondary)]">
             <span>
               {total} upcoming {total === 1 ? "plan" : "plans"}

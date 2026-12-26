@@ -40,6 +40,7 @@ import {
   listMyParticipations,
   listSavedExperiences,
   publishExperience,
+  cardImagePath,
   resolveApiMediaUrl,
   unsaveExperience,
 } from "@/services/experiences";
@@ -54,7 +55,7 @@ import type {
 } from "@/types/experience";
 
 const HostParticipantsSheet = dynamic(() => import("./host-participants-sheet").then((module) => module.HostParticipantsSheet), {
-  loading: () => <p role="status">Loading participants?</p>,
+  loading: () => <p role="status">Loading participants...</p>,
 });
 
 type LoadState = "loading" | "error" | "success";
@@ -148,13 +149,14 @@ function AuthorizedThumbnail({ experience }: { experience: HostExperience }) {
 }
 
 function PublicThumbnail({ experience }: { experience: PublicExperience }) {
-  const coverUrl = resolveApiMediaUrl(experience.coverImage?.url);
+  const coverPath = cardImagePath(experience.coverImage?.url);
+  const coverUrl = resolveApiMediaUrl(coverPath);
   const categoryName = experience.category?.name ?? "Activity";
 
   if (coverUrl && experience.community?.visibility === "PRIVATE") {
     return (
       <AuthorizedMediaImage
-        apiPath={experience.coverImage?.url}
+        apiPath={coverPath}
         alt={experience.title || categoryName}
         fallback={
           <div className="flex h-full w-full items-center justify-center bg-[var(--surface-tint)] text-[var(--accent)]">

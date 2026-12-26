@@ -5,7 +5,7 @@ import Image from "next/image";
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { categoriesQuery, discoveryFreshMs, hasPrivateDiscoveryData, locationsQuery, memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
@@ -78,6 +78,7 @@ export function MemberCommunities({ profile }: { profile: Profile }) {
     initialPageParam: 1,
     getNextPageParam: (last) => last.pagination.hasMore ? last.pagination.page + 1 : undefined,
     staleTime: discoveryFreshMs,
+    placeholderData: keepPreviousData,
     enabled: tab === "discover",
     meta: { mixedAccess: true },
     refetchOnWindowFocus: (query) => hasPrivateDiscoveryData(query) ? "always" : true,

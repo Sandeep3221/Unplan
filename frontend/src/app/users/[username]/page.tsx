@@ -8,22 +8,14 @@ import { LiveExperienceCard } from "@/components/features/experience-card";
 import { PublicProfileActions } from "@/components/features/public-profile-actions";
 import { PublicNav } from "@/components/features/landing/public-nav";
 import { Brand } from "@/components/layout/brand";
-import { apiBaseUrl, resolveApiMediaUrl } from "@/lib/api";
+import { resolveApiMediaUrl } from "@/lib/api";
+import { fetchPublicData } from "@/lib/public-api";
 import { InterestIcon } from "@/lib/interests";
 import type { PublicUserProfile } from "@/types/experience";
 
-const fetchPublicProfile = cache(async (username: string): Promise<PublicUserProfile | null> => {
-  try {
-    const response = await fetch(`${apiBaseUrl}/users/${encodeURIComponent(username)}`, {
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
-    const json = (await response.json()) as { success: boolean; data?: PublicUserProfile };
-    return json.success && json.data ? json.data : null;
-  } catch {
-    return null;
-  }
-});
+const fetchPublicProfile = cache((username: string) =>
+  fetchPublicData<PublicUserProfile>(`/users/${encodeURIComponent(username)}`)
+);
 
 export async function generateMetadata({
   params,
@@ -38,6 +30,7 @@ export async function generateMetadata({
     };
   }
   const name = profile.displayName || `@${profile.username}`;
+  const avatarUrl = resolveApiMediaUrl(profile.profileImageUrl);
   const locationText = profile.location ? ` in ${profile.location.name}` : "";
   const description =
     profile.bio?.trim() || `${name}${locationText} hosts local real-world experiences on Unplan.`;
@@ -50,7 +43,7 @@ export async function generateMetadata({
       url: "/users/" + encodeURIComponent(profile.username),
       title: `${name} on Unplan`,
       description,
-      images: profile.profileImageUrl ? [{ url: profile.profileImageUrl }] : undefined,
+      images: avatarUrl ? [{ url: avatarUrl }] : undefined,
     },
   };
 }
@@ -67,6 +60,7 @@ export default async function PublicUserProfilePage({
   }
 
   const displayName = profile.displayName || `@${profile.username}`;
+  const avatarUrl = resolveApiMediaUrl(profile.profileImageUrl);
 
   return (
     <div className="min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)]">
@@ -86,11 +80,11 @@ export default async function PublicUserProfilePage({
         {/* Profile identity header */}
         <section className="flex flex-col gap-6 border-b border-[var(--border)] pb-8 sm:flex-row sm:items-start sm:gap-8">
           <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)] ring-1 ring-inset ring-black/5 sm:h-28 sm:w-28 dark:ring-white/10">
-            {profile.profileImageUrl ? (
+            {avatarUrl ? (
               <Image
                 unoptimized
                 referrerPolicy="no-referrer"
-                src={profile.profileImageUrl}
+                src={avatarUrl}
                 alt={displayName}
                 fill
                 className="object-cover"

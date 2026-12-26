@@ -30,7 +30,7 @@ export async function apiFetch(
   function send(token: string | null) {
     options.signal?.throwIfAborted();
     if (token) headers.set("Authorization", "Bearer " + token);
-    return fetch(url, { ...options, headers, cache: "no-store", credentials: "omit", redirect: "error" });
+    return fetch(url, { ...options, headers, cache: options.cache ?? "no-store", credentials: "omit", redirect: "error" });
   }
 
   const token = auth === "required" ? await getBearerToken() : auth === "optional" ? await tryGetBearerToken() : null;

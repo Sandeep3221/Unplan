@@ -14,6 +14,7 @@ import {
   Trash,
   WarningCircle,
 } from "@phosphor-icons/react";
+import { resolveApiMediaUrl } from "@/lib/api";
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { memberKey, memberListQuery, useMemberIdentity } from "@/hooks/member-queries";
 import { useRealtimeStatus } from "@/hooks/member-realtime";
@@ -372,7 +373,7 @@ export function NotificationsCentre() {
                             <Image
                               unoptimized
                               referrerPolicy="no-referrer"
-                              src={item.actor.profileImageUrl}
+                              src={resolveApiMediaUrl(item.actor.profileImageUrl)!}
                               alt=""
                               fill
                               className="object-cover"

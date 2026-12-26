@@ -30,6 +30,7 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
+import { resolveApiMediaUrl } from "@/lib/api";
 import { ConversationAvatar } from "@/components/features/conversation-avatar";
 import { ReportSheet } from "@/components/features/report-sheet";
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
@@ -1085,7 +1086,7 @@ export function MessagingThread({
                           <Image
                             unoptimized
                             referrerPolicy="no-referrer"
-                            src={msg.sender.profileImageUrl}
+                            src={resolveApiMediaUrl(msg.sender.profileImageUrl)!}
                             alt=""
                             fill
                             className="object-cover"

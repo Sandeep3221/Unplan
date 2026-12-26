@@ -3,6 +3,11 @@ export const apiBaseUrl =
 
 export const apiRootUrl = apiBaseUrl.replace(/\/api\/v1\/?$/, "");
 
+/** Requests the small copy of a cover for cards and list rows. */
+export function cardImagePath(path: string | null | undefined): string | null {
+  return path ? path + (path.includes("?") ? "&" : "?") + "size=card" : null;
+}
+
 export function resolveApiMediaUrl(path: string | null | undefined): string | null {
   if (!path) return null;
   if (/^https?:\/\//i.test(path)) return path;

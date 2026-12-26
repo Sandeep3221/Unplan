@@ -4,21 +4,13 @@ import { cache } from "react";
 import { ExperienceDetailContent } from "@/components/features/experience-detail-content";
 import { PublicNav } from "@/components/features/landing/public-nav";
 import { Brand } from "@/components/layout/brand";
-import { apiBaseUrl, resolveApiMediaUrl } from "@/lib/api";
+import { resolveApiMediaUrl } from "@/lib/api";
+import { fetchPublicData } from "@/lib/public-api";
 import type { PublicExperience } from "@/types/experience";
 
-const fetchPublicExperience = cache(async (slug: string): Promise<PublicExperience | null> => {
-  try {
-    const response = await fetch(`${apiBaseUrl}/experiences/${encodeURIComponent(slug)}`, {
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
-    const json = (await response.json()) as { success: boolean; data?: PublicExperience };
-    return json.success && json.data ? json.data : null;
-  } catch {
-    return null;
-  }
-});
+const fetchPublicExperience = cache((slug: string) =>
+  fetchPublicData<PublicExperience>(`/experiences/${encodeURIComponent(slug)}`)
+);
 
 export async function generateMetadata({
   params,

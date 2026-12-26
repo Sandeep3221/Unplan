@@ -4,21 +4,13 @@ import { cache } from "react";
 import { CommunityDetailClient } from "@/components/features/community-detail-client";
 import { PublicNav } from "@/components/features/landing/public-nav";
 import { Brand } from "@/components/layout/brand";
-import { apiBaseUrl, resolveApiMediaUrl } from "@/lib/api";
+import { resolveApiMediaUrl } from "@/lib/api";
+import { fetchPublicData } from "@/lib/public-api";
 import type { CommunityDetail } from "@/types/community";
 
-const fetchPublicCommunity = cache(async (slug: string): Promise<CommunityDetail | null> => {
-  try {
-    const response = await fetch(`${apiBaseUrl}/communities/${encodeURIComponent(slug)}`, {
-      cache: "no-store",
-    });
-    if (!response.ok) return null;
-    const json = (await response.json()) as { success: boolean; data?: CommunityDetail };
-    return json.success && json.data ? json.data : null;
-  } catch {
-    return null;
-  }
-});
+const fetchPublicCommunity = cache((slug: string) =>
+  fetchPublicData<CommunityDetail>(`/communities/${encodeURIComponent(slug)}`)
+);
 
 export async function generateMetadata({
   params,

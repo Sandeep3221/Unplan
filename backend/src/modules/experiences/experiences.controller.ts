@@ -21,12 +21,15 @@ import {
   uploadExperienceCover,
 } from "./experiences.service.ts";
 import {
+  coverImageQuery,
   experienceInput,
   experienceListQuery,
   hostExperiencesQuery,
   slugParam,
   uuidParam,
 } from "./experiences.validation.ts";
+
+const catalogCacheControl = "public, max-age=60, stale-while-revalidate=3600";
 
 export function createExperiencesController(
   db: PrismaClient | undefined,
@@ -41,11 +44,13 @@ export function createExperiencesController(
 
   const getCategories: RequestHandler = async (_req, res) => {
     const categories = await listActiveCategories(requireDb());
+    res.set("Cache-Control", catalogCacheControl);
     sendSuccess(res, categories);
   };
 
   const getLocations: RequestHandler = async (_req, res) => {
     const locations = await listLocations(requireDb());
+    res.set("Cache-Control", catalogCacheControl);
     sendSuccess(res, locations);
   };
 
@@ -67,11 +72,12 @@ export function createExperiencesController(
       requireDb(),
       id,
       storage,
-      res.locals.userId
+      res.locals.userId,
+      coverImageQuery.parse(req.query)
     );
     res.set({
       "Content-Type": media.mimeType,
-      "Cache-Control": "private, no-store",
+      "Cache-Control": media.cacheable ? "private, max-age=86400" : "private, no-store",
       "X-Content-Type-Options": "nosniff",
     });
     res.status(200).send(media.body);

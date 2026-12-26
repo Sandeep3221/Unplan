@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { List, X } from "@phosphor-icons/react";
+import { ApiWarmup } from "@/components/layout/api-warmup";
 import { Brand } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { buttonClasses } from "@/components/ui/button";
@@ -29,10 +30,17 @@ export function PublicNav() {
       style={{ zIndex: Z_INDEX.stickyHeader }}
       className="sticky top-0 border-b border-[var(--border)] bg-[var(--canvas)] pt-(--safe-area-top)"
     >
+      <ApiWarmup />
       <div className="mx-auto flex min-h-14 max-w-7xl md:min-h-16 items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
         <Brand className="min-h-11 shrink-0" />
 
         <nav aria-label="Main navigation" className="hidden items-center gap-7 md:flex">
+          <Link
+            href="/explore"
+            className="text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
+          >
+            Explore plans
+          </Link>
           <Link
             href="/#categories"
             className="text-sm font-medium text-[var(--ink-secondary)] transition-colors hover:text-[var(--ink)]"
@@ -89,6 +97,13 @@ export function PublicNav() {
           className="max-h-[calc(100dvh-3.5rem-var(--safe-area-top))] overflow-y-auto overscroll-contain border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 md:hidden"
         >
           <nav aria-label="Mobile navigation" className="grid gap-1">
+            <Link
+              href="/explore"
+              onClick={() => setOpen(false)}
+              className="flex min-h-[44px] items-center rounded-xl px-3 text-[15px] font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+            >
+              Explore plans
+            </Link>
             <Link
               href="/#categories"
               onClick={() => setOpen(false)}

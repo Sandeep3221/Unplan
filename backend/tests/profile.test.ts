@@ -36,6 +36,45 @@ test("health and private HTTP boundaries without a session", async () => {
   } finally { server.closeAllConnections(); server.close(); }
 });
 
+test("client rate limit, preflight caching and unexpected error logs", async () => {
+  const lines: string[] = [];
+  const failingDb = { category: { findMany: async () => { throw new Error("secret connection text"); } } };
+  const app = createApp({
+    corsOrigins: ["https://app.example.test"],
+    logger: pino({ level: "error" }, { write: (line: string) => void lines.push(line) }),
+    checkDatabase: async () => true,
+    db: failingDb as unknown as PrismaClient,
+  });
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const api = "http://127.0.0.1:" + address.port + "/api/v1";
+
+    assert.equal((await fetch(api + "/categories")).status, 500);
+    const entry = JSON.parse(lines.find((line) => line.includes("Unhandled request error")) ?? "{}");
+    assert.equal(entry.errorName, "Error");
+    assert.equal(entry.route, "/categories");
+    assert.ok(entry.stack.length > 0);
+    assert.equal(lines.join("").includes("secret connection text"), false);
+
+    const preflight = await fetch(api + "/account/me", {
+      method: "OPTIONS",
+      headers: { Origin: "https://app.example.test", "Access-Control-Request-Method": "GET" },
+    });
+    assert.equal(preflight.headers.get("access-control-max-age"), "7200");
+
+    const visit = (ip?: string) => fetch(api + "/missing", { headers: ip ? { "CF-Connecting-IP": ip } : {} });
+    for (let batch = 0; batch < 12; batch++) {
+      await Promise.all(Array.from({ length: 50 }, async () => (await visit("203.0.113.1")).arrayBuffer()));
+    }
+    assert.equal((await visit("203.0.113.1")).status, 429);
+    assert.equal((await visit("203.0.113.2")).status, 404);
+    assert.equal((await visit()).status, 404, "visitors behind an unidentified proxy are not limited together");
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
 test("profile inputs reject privileged fields and incomplete onboarding", () => {
   for (const key of ["role", "status", "neonIdentityId", "onboardingComplete", "email"]) {
     assert.equal(profileUpdate.safeParse({ bio: "Hello", [key]: "someone else" }).success, false);

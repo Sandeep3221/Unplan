@@ -4,57 +4,64 @@ import { AppError } from "../../lib/http-error.ts";
 export const EXPERIENCE_POST_END_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const conversationAccessInclude = {
-  experience: {
-    select: {
-      id: true,
-      slug: true,
-      title: true,
-      hostId: true,
-      status: true,
-      moderationStatus: true,
-      startsAt: true,
-      endsAt: true,
-      coverImage: { select: { id: true } },
-      community: {
-        select: { id: true, slug: true, name: true, visibility: true, status: true, moderationStatus: true },
-      },
-    },
-  },
-  community: {
-    select: {
-      id: true,
-      slug: true,
-      name: true,
-      visibility: true,
-      status: true,
-      moderationStatus: true,
-      avatarStorageKey: true,
-      coverStorageKey: true,
-    },
-  },
-  members: {
-    select: {
-      userId: true,
-      lastReadSeq: true,
-      muted: true,
-      archived: true,
-      lastReadAt: true,
-      user: {
-        select: {
-          id: true,
-          username: true,
-          displayName: true,
-          profileImageUrl: true,
-          status: true,
+/**
+ * Group access is decided by participation or club membership, so only direct chats
+ * need the other member. Loading every member of a large club chat is expensive.
+ */
+export function conversationAccessInclude(userId: string) {
+  return {
+    experience: {
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        hostId: true,
+        status: true,
+        moderationStatus: true,
+        startsAt: true,
+        endsAt: true,
+        coverImage: { select: { id: true, storageKey: true } },
+        community: {
+          select: { id: true, slug: true, name: true, visibility: true, status: true, moderationStatus: true },
         },
       },
     },
-  },
-} as const;
+    community: {
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        visibility: true,
+        status: true,
+        moderationStatus: true,
+        avatarStorageKey: true,
+        coverStorageKey: true,
+      },
+    },
+    members: {
+      where: { OR: [{ userId }, { conversation: { type: "DIRECT" } }] },
+      select: {
+        userId: true,
+        lastReadSeq: true,
+        muted: true,
+        archived: true,
+        lastReadAt: true,
+        user: {
+          select: {
+            id: true,
+            username: true,
+            displayName: true,
+            profileImageUrl: true,
+            status: true,
+          },
+        },
+      },
+    },
+  } as const satisfies Prisma.ConversationInclude;
+}
 
 export type ConversationWithAccess = Prisma.ConversationGetPayload<{
-  include: typeof conversationAccessInclude;
+  include: ReturnType<typeof conversationAccessInclude>;
 }>;
 
 export interface AccessEvaluation {
@@ -280,7 +287,7 @@ export async function loadAuthorizedConversation(
 ): Promise<AccessEvaluation> {
   const row = await db.conversation.findUnique({
     where: { id: conversationId },
-    include: conversationAccessInclude,
+    include: conversationAccessInclude(userId),
   });
   if (!row) {
     throw new AppError(404, "CONVERSATION_NOT_FOUND", "Conversation not found.");

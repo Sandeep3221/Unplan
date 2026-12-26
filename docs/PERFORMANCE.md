@@ -51,3 +51,22 @@ The only added direct runtime dependency is `@tanstack/react-query` 5.108.7. No 
 - Both apps passed lint, type checks and production builds. Both npm audits found zero vulnerabilities. Prisma schema validation passed, and backend HTTP tests covered `200` liveness and `200` and `503` readiness. The fixture still emits the existing pg concurrent-query deprecation warning.
 - Eight frontend unit tests and twelve isolated backend tests passed. Production Playwright passed 21 public cases and eight member cases. The 67 visual fixtures were verified across the main run and targeted reruns. Reviewed production screenshots at 390 and 1440 pixels.
 - Phase 9H captures are under `frontend/test-results/phase-9h` and `frontend/test-results/phase-9h-production`. The legacy visual runner initially wrote to the Phase 9G capture directory. The affected 57 captures were regenerated from the original source and restored to that directory.
+
+# Phase 9I live measurements
+
+Taken from India on 26 December 2026 before deployment of this phase. API values are medians over a reused connection.
+
+| Live request | Time |
+| --- | ---: |
+| First API request after a quiet spell | 24,500 ms |
+| `/health`, no database query | 305 ms |
+| `/ready`, one query | 514 ms |
+| `/categories` | 613 ms |
+| `/experiences?limit=12`, no plans | 2,683 ms |
+
+| Reading Discover from Neon on a development machine in India | Before | After |
+| --- | ---: | ---: |
+| First read | 1,168 ms | 249 ms |
+| Later reads | 337 ms | 115 to 151 ms |
+
+Statement counts come from an isolated PGlite database with 14 plans and three clubs of about 500 chat members.

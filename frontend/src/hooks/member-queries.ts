@@ -75,12 +75,21 @@ export function useProfileOptions() {
   };
 }
 
+const maxRetries = 2;
+
+/** Retries dropped connections and gateway errors, which are common on weak mobile signal. */
+function shouldRetry(failures: number, error: Error) {
+  if (failures >= maxRetries) return false;
+  if ("status" in error) return [502, 503, 504].includes(Number(error.status));
+  return error instanceof TypeError;
+}
+
 export function createMemberQueryClient(onUnauthorized: () => void) {
   const client = new QueryClient({
     queryCache: new QueryCache({ onError: (error) => {
       if ("status" in error && error.status === 401) onUnauthorized();
     } }),
-    defaultOptions: { queries: { retry: false, gcTime: 20 * 60_000 } },
+    defaultOptions: { queries: { retry: shouldRetry, gcTime: 20 * 60_000 } },
   });
 
   // Mixed discovery results can contain full private records. Drop those pages on departure.

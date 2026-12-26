@@ -6,6 +6,7 @@ import helmet from "helmet";
 import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import { handleError, notFound } from "./middleware/errors.ts";
+import { createClientRateLimiter } from "./middleware/rate-limit.ts";
 import { createHealthRouter } from "./modules/health/health.routes.ts";
 import { communitiesRouter } from "./modules/communities/communities.routes.ts";
 import { experiencesRouter } from "./modules/experiences/experiences.routes.ts";
@@ -16,7 +17,7 @@ import { moderationRouter } from "./modules/moderation/moderation.routes.ts";
 import { reportsRouter } from "./modules/reports/reports.routes.ts";
 import { adminRouter } from "./modules/admin/admin.routes.ts";
 import { participationRouter } from "./modules/participation/participation.routes.ts";
-import { accountRouter, publicUsersRouter } from "./modules/users/users.routes.ts";
+import { accountRouter, avatarsRouter, publicUsersRouter } from "./modules/users/users.routes.ts";
 import type { RealtimeService } from "./lib/realtime.ts";
 import type { ObjectStorage } from "./lib/storage.ts";
 import type { PrismaClient } from "./generated/prisma/client.ts";
@@ -64,12 +65,18 @@ export function createApp({
     },
   }));
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-  app.use(cors({ origin: corsOrigins }));
+  // Browsers send a preflight before each authorized call. Let them reuse the answer.
+  app.use(cors({ origin: corsOrigins, maxAge: 7_200 }));
   app.use((_req, res, next) => {
     res.vary("Authorization");
     res.set("Cache-Control", "private, no-store");
     next();
   });
+  app.get("/health", (_req, res) => {
+    res.json({ success: true, status: "healthy" });
+  });
+
+  app.use("/api/v1", createClientRateLimiter());
   app.use(express.json({ limit: "100kb" }));
 
   app.use("/api/v1", createHealthRouter(checkDatabase));
@@ -82,7 +89,8 @@ export function createApp({
   app.use("/api/v1", participationRouter(db, authUrl));
   app.use("/api/v1", experiencesRouter(db, authUrl, storage));
   app.use("/api/v1/users", publicUsersRouter(db, authUrl));
-  app.use("/api/v1/account", accountRouter(db, authUrl));
+  app.use("/api/v1/avatars", avatarsRouter(db, storage));
+  app.use("/api/v1/account", accountRouter(db, authUrl, storage));
   app.use(notFound);
   app.use(handleError);
 

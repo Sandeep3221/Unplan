@@ -32,6 +32,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const site = process.env.NEXT_PUBLIC_SITE_URL;
   if (!site) return [];
   const [experiences, communities] = await Promise.all([publicPaths("experiences"), publicPaths("communities")]);
-  return [...new Set(["/", "/guidelines", ...experiences, ...communities])]
+  return [...new Set(["/", "/explore", "/guidelines", ...experiences, ...communities])]
     .map((path) => ({ url: new URL(path, site).href }));
 }

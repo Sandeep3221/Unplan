@@ -7,7 +7,7 @@ import { BookmarkSimple, Lock, MapPin, UsersThree } from "@phosphor-icons/react"
 import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import { formatExperienceDate } from "@/lib/date-time";
 import { InterestIcon } from "@/lib/interests";
-import { resolveApiMediaUrl } from "@/services/experiences";
+import { cardImagePath, resolveApiMediaUrl } from "@/services/experiences";
 import type { PublicExperience } from "@/types/experience";
 
 export interface ExperienceItem {
@@ -88,7 +88,8 @@ export function LiveExperienceCard({
   saving?: boolean;
   eager?: boolean;
 }) {
-  const coverUrl = resolveApiMediaUrl(experience.coverImage?.url);
+  const coverPath = cardImagePath(experience.coverImage?.url);
+  const coverUrl = resolveApiMediaUrl(coverPath);
   const [failedCover, setFailedCover] = useState<string | null>(null);
   const categoryName = experience.category?.name ?? "Activity";
   const townName = experience.location?.name ?? "North Bengal";
@@ -124,7 +125,7 @@ export function LiveExperienceCard({
         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-[var(--surface-subtle)] md:rounded-2xl">
           {coverUrl && experience.community?.visibility === "PRIVATE" ? (
             <AuthorizedMediaImage
-              apiPath={experience.coverImage?.url}
+              apiPath={coverPath}
               revision={experience.coverImage?.id}
               priority={eager}
               alt=""
@@ -184,7 +185,7 @@ export function LiveExperienceCard({
                 <span className="flex -space-x-1.5" aria-hidden="true">
                   {attendeePhotos.map((person, index) => (
                     <span key={person.username ?? index} className="relative size-4 overflow-hidden rounded-full ring-1 ring-[var(--canvas)]">
-                      <Image unoptimized referrerPolicy="no-referrer" src={person.profileImageUrl!} alt="" fill className="object-cover" />
+                      <Image unoptimized referrerPolicy="no-referrer" src={resolveApiMediaUrl(person.profileImageUrl)!} alt="" fill className="object-cover" />
                     </span>
                   ))}
                 </span>

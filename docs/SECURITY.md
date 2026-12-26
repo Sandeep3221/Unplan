@@ -37,6 +37,9 @@ Express retrieves branch signing keys from `<NEON_AUTH_BASE_URL>/.well-known/jwk
 - The Neon Object Storage bucket (`STORAGE_BUCKET=uploads`) remains **private**. Storage credentials (`AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`) live solely in `backend/.env` and are never exposed to the browser or stored in PostgreSQL.
 - Temporary signed URLs are never persisted in the database; Express mediates cover retrieval after enforcing draft vs published authorization.
 - Uploads are restricted to `multipart/form-data` field `cover` <= 5 MB, rate-limited per user, decoded with `sharp` (rejecting non-image bytes, corrupted payloads, and oversized dimensions > 6000px or > 25MP), and re-encoded to strip EXIF, GPS, and XMP metadata.
+- Browsers may keep a public plan cover, public club image or profile photo for one day. Hiding or removing one stops new downloads immediately, but a device that already loaded it can show its copy until that day ends. Private club images are never cached.
+- Profile photo URLs contain random identifiers and return `404` after replacement, removal or account suspension. The API still accepts existing HTTPS photo URLs.
+- Unexpected API and worker errors log the error name, code, stack frames and route template. Messages are left out because they can contain submitted data.
 - Helmet sets `Cross-Origin-Resource-Policy: cross-origin` so the frontend origin can render public cover images served from the Express origin while keeping `Cache-Control: private, no-store` on authenticated responses.
 
 ## Neon Branch Configuration

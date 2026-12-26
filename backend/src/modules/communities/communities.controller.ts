@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import type { PrismaClient } from "../../generated/prisma/client.ts";
+import { coverImageQuery } from "../experiences/experiences.validation.ts";
 import { sendSuccess } from "../../lib/api-response.ts";
 import { AppError } from "../../lib/http-error.ts";
 import type { ObjectStorage } from "../../lib/storage.ts";
@@ -179,10 +180,17 @@ export function createCommunitiesController(db?: PrismaClient, storage?: ObjectS
     async getAvatar(req: Request, res: Response, next: NextFunction) {
       try {
         const { id } = communityIdParam.parse(req.params);
-        const image = await getCommunityImage(dbRequired(db), id, "avatar", storage, optionalUserId(res));
+        const image = await getCommunityImage(
+          dbRequired(db),
+          id,
+          "avatar",
+          storage,
+          optionalUserId(res),
+          coverImageQuery.parse(req.query)
+        );
         res.set({
           "Content-Type": image.mimeType,
-          "Cache-Control": "private, no-store",
+          "Cache-Control": image.cacheable ? "private, max-age=86400" : "private, no-store",
           "X-Content-Type-Options": "nosniff",
         });
         res.send(image.body);
@@ -232,10 +240,17 @@ export function createCommunitiesController(db?: PrismaClient, storage?: ObjectS
     async getCover(req: Request, res: Response, next: NextFunction) {
       try {
         const { id } = communityIdParam.parse(req.params);
-        const image = await getCommunityImage(dbRequired(db), id, "cover", storage, optionalUserId(res));
+        const image = await getCommunityImage(
+          dbRequired(db),
+          id,
+          "cover",
+          storage,
+          optionalUserId(res),
+          coverImageQuery.parse(req.query)
+        );
         res.set({
           "Content-Type": image.mimeType,
-          "Cache-Control": "private, no-store",
+          "Cache-Control": image.cacheable ? "private, max-age=86400" : "private, no-store",
           "X-Content-Type-Options": "nosniff",
         });
         res.send(image.body);

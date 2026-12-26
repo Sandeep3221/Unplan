@@ -41,6 +41,15 @@ test("private routes require a session", async ({ request }) => {
   }
 });
 
+test("an unreachable API shows a retry page instead of a missing record", async ({ page }) => {
+  for (const path of ["/experiences/morning-ride", "/communities/foothills", "/users/mira", "/explore"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "This page did not load" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(page.locator('meta[name="robots"][content*="noindex"]')).toHaveCount(0);
+  }
+});
+
 test("sign-in form has accessible controls", async ({ page }) => {
   await page.goto("/auth/login");
   await expect(page.getByRole("textbox", { name: "Email address" })).toBeVisible();

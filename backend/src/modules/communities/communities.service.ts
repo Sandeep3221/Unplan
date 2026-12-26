@@ -10,10 +10,16 @@ import { processCoverImage, processImage } from "../../lib/image.ts";
 import {
   buildCommunityAvatarKey,
   buildCommunityCoverKey,
+  deleteCoverImage,
+  getCoverImage,
+  imageVersion,
+  putCoverImage,
+  versionedImageUrl,
   type ObjectStorage,
 } from "../../lib/storage.ts";
 import { recordNotificationEvent } from "../notifications/notifications.events.ts";
 import { assertNoActiveRestriction } from "../moderation/restrictions.ts";
+import type { CoverImageQuery } from "../experiences/experiences.validation.ts";
 import type {
   CommunityListQuery,
   CreateCommunityInput,
@@ -96,8 +102,12 @@ export function toCommunitySummaryDto(
     category: row.category,
     location: row.location,
     activeMemberCount: row._count.members,
-    avatarUrl: canViewImages && row.avatarStorageKey ? `/api/v1/communities/${row.id}/avatar` : null,
-    coverUrl: canViewImages && row.coverStorageKey ? `/api/v1/communities/${row.id}/cover` : null,
+    avatarUrl: canViewImages && row.avatarStorageKey
+      ? versionedImageUrl(`/api/v1/communities/${row.id}/avatar`, row.avatarStorageKey)
+      : null,
+    coverUrl: canViewImages && row.coverStorageKey
+      ? versionedImageUrl(`/api/v1/communities/${row.id}/cover`, row.coverStorageKey)
+      : null,
     myRole: membership?.role ?? null,
     myMembershipStatus: membership?.status ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -941,17 +951,16 @@ export async function uploadCommunityImage(
     throw new AppError(409, "COMMUNITY_ARCHIVED", "Archived communities cannot update images.");
   }
 
-  const processed =
-    kind === "avatar"
-      ? await processImage(fileBuffer, { outputMaxSide: 384, label: "Avatar image" })
-      : await processCoverImage(fileBuffer);
+  const cover = kind === "cover" ? await processCoverImage(fileBuffer) : null;
+  const processed = cover ?? (await processImage(fileBuffer, { outputMaxSide: 384, label: "Avatar image" }));
 
   const newKey =
     kind === "avatar"
       ? buildCommunityAvatarKey(communityId, processed.extension)
       : buildCommunityCoverKey(communityId, processed.extension);
 
-  await storage.putObject(newKey, processed.buffer, processed.mimeType);
+  if (cover) await putCoverImage(storage, newKey, cover);
+  else await storage.putObject(newKey, processed.buffer, processed.mimeType);
 
   let previousKey: string | null = null;
   let updated: CommunityRow;
@@ -994,7 +1003,7 @@ export async function uploadCommunityImage(
     });
   } catch (error) {
     try {
-      await storage.deleteObject(newKey);
+      await deleteCoverImage(storage, newKey);
     } catch {
       // Best-effort cleanup on DB failure.
     }
@@ -1003,7 +1012,7 @@ export async function uploadCommunityImage(
 
   if (previousKey && previousKey !== newKey) {
     try {
-      await storage.deleteObject(previousKey);
+      await deleteCoverImage(storage, previousKey);
     } catch {
       // Old object cleanup failure does not break replacement response.
     }
@@ -1065,7 +1074,7 @@ export async function removeCommunityImage(
 
   if (previousKey && storage) {
     try {
-      await storage.deleteObject(previousKey);
+      await deleteCoverImage(storage, previousKey);
     } catch {
       // Best-effort object removal.
     }
@@ -1087,7 +1096,8 @@ export async function getCommunityImage(
   communityId: string,
   kind: "avatar" | "cover",
   storage: ObjectStorage | undefined,
-  viewerId?: string
+  viewerId?: string,
+  image: CoverImageQuery = {}
 ) {
   if (!storage) {
     throw new AppError(503, "STORAGE_UNAVAILABLE", "Image storage is temporarily unavailable.");
@@ -1102,6 +1112,7 @@ export async function getCommunityImage(
       ],
     },
     select: {
+      visibility: true,
       avatarStorageKey: true,
       avatarMimeType: true,
       coverStorageKey: true,
@@ -1115,13 +1126,14 @@ export async function getCommunityImage(
     throw new AppError(404, "IMAGE_NOT_FOUND", "Community image not found.");
   }
 
-  const object = await storage.getObject(key);
+  const object = await getCoverImage(storage, key, mimeType, kind === "cover" ? image.size : undefined);
   if (!object) {
     throw new AppError(404, "IMAGE_NOT_FOUND", "Community image not found.");
   }
 
   return {
     body: object.body,
-    mimeType,
+    mimeType: object.mimeType,
+    cacheable: row.visibility === "PUBLIC" && image.v === imageVersion(key),
   };
 }

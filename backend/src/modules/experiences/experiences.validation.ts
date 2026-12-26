@@ -87,6 +87,12 @@ export const experienceListQuery = z.object({
   limit: z.coerce.number().int().min(1).max(24).default(12),
 });
 
+export const coverImageQuery = z.object({
+  size: z.literal("card").optional().catch(undefined),
+  v: z.string().max(40).optional().catch(undefined),
+});
+export type CoverImageQuery = z.infer<typeof coverImageQuery>;
+
 export const hostExperiencesQuery = z.object({
   lifecycle: z
     .enum(["all", "draft", "upcoming", "ongoing", "past", "cancelled"])

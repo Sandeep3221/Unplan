@@ -2,7 +2,15 @@ import { randomBytes } from "node:crypto";
 import type { ParticipationStatus, Prisma, PrismaClient } from "../../generated/prisma/client.ts";
 import { AppError } from "../../lib/http-error.ts";
 import { processCoverImage } from "../../lib/image.ts";
-import { buildExperienceCoverKey, type ObjectStorage } from "../../lib/storage.ts";
+import {
+  buildExperienceCoverKey,
+  deleteCoverImage,
+  getCoverImage,
+  imageVersion,
+  putCoverImage,
+  versionedImageUrl,
+  type ObjectStorage,
+} from "../../lib/storage.ts";
 import {
   cancelExperienceReminders,
   recordNotificationEvent,
@@ -11,6 +19,7 @@ import {
 import { assertNoActiveRestriction } from "../moderation/restrictions.ts";
 import {
   publishCandidate,
+  type CoverImageQuery,
   type ExperienceInput,
   type ExperienceListQuery,
   type HostExperiencesQuery,
@@ -39,7 +48,6 @@ export type ExperienceRow = Prisma.ExperienceGetPayload<{ include: typeof experi
 
 export const publicExperienceSelect = {
   ...experienceInclude,
-  coverImage: { select: { id: true, mimeType: true, fileSize: true } },
   id: true, slug: true, title: true, description: true, type: true, status: true,
   destination: true, startsAt: true, endsAt: true, maxCapacity: true, joiningMethod: true,
   requirements: true, publishedAt: true, createdAt: true, updatedAt: true, hostId: true,
@@ -104,7 +112,7 @@ export function toPublicDto(
             id: row.coverImage.id,
             mimeType: row.coverImage.mimeType,
             fileSize: row.coverImage.fileSize,
-            url: `/api/v1/experiences/${row.id}/cover`,
+            url: versionedImageUrl(`/api/v1/experiences/${row.id}/cover`, row.coverImage.storageKey),
           }
         : null,
     ...(viewer ? {
@@ -131,7 +139,7 @@ function toHostDto(row: ExperienceRow, now = new Date()) {
           id: row.coverImage.id,
           mimeType: row.coverImage.mimeType,
           fileSize: row.coverImage.fileSize,
-          url: `/api/v1/account/experiences/${row.id}/cover`,
+          url: versionedImageUrl(`/api/v1/account/experiences/${row.id}/cover`, row.coverImage.storageKey),
         }
       : null,
   };
@@ -264,20 +272,51 @@ export function experienceVisibilityFilter(viewerUserId?: string): Prisma.Experi
   };
 }
 
-export async function listActiveCategories(db: PrismaClient) {
-  return db.category.findMany({
+const catalogTtlMs = 5 * 60_000;
+const catalogCache = new WeakMap<PrismaClient, Map<string, { expiresAt: number; rows: Promise<unknown> }>>();
+
+/** Categories and towns rarely change, so each process rereads them every few minutes. */
+function cachedCatalog<T>(db: PrismaClient, key: string, load: () => Promise<T>): Promise<T> {
+  const entries = catalogCache.get(db) ?? new Map<string, { expiresAt: number; rows: Promise<unknown> }>();
+  catalogCache.set(db, entries);
+  const cached = entries.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.rows as Promise<T>;
+
+  const entry = { expiresAt: Date.now() + catalogTtlMs, rows: load() };
+  entries.set(key, entry);
+  entry.rows.catch(() => {
+    if (entries.get(key) === entry) entries.delete(key);
+  });
+  return entry.rows;
+}
+
+export function clearCatalogCache(db: PrismaClient) {
+  catalogCache.delete(db);
+}
+
+export function listActiveCategories(db: PrismaClient) {
+  return cachedCatalog(db, "categories", async () => db.category.findMany({
     where: { isActive: true },
     orderBy: [{ displayOrder: "asc" }, { name: "asc" }],
     select: { id: true, name: true, slug: true, description: true, displayOrder: true },
-  });
+  }));
 }
 
-export async function listLocations(db: PrismaClient) {
-  return db.location.findMany({
+export function listLocations(db: PrismaClient) {
+  return cachedCatalog(db, "locations", async () => db.location.findMany({
     where: { isActive: true },
     orderBy: { name: "asc" },
     select: { id: true, name: true, district: true, state: true, country: true },
-  });
+  }));
+}
+
+const regionUtcOffsetMs = 5.5 * 60 * 60_000;
+
+/** End of the current calendar day in India, where every launch town is. */
+export function endOfRegionDay(now: Date): Date {
+  const local = new Date(now.getTime() + regionUtcOffsetMs);
+  local.setUTCHours(23, 59, 59, 999);
+  return new Date(local.getTime() - regionUtcOffsetMs);
 }
 
 export async function createDraftExperience(
@@ -611,7 +650,7 @@ export async function deleteDraftExperience(
   let storageCleanupFailed = false;
   if (storageKey && storage) {
     try {
-      await storage.deleteObject(storageKey);
+      await deleteCoverImage(storage, storageKey);
     } catch {
       storageCleanupFailed = true;
     }
@@ -760,9 +799,7 @@ export async function listPublicExperiences(
   }
 
   if (query.timeframe === "today") {
-    const endOfDay = new Date(now);
-    endOfDay.setUTCHours(23, 59, 59, 999);
-    startsFilter.lte = endOfDay;
+    startsFilter.lte = endOfRegionDay(now);
   } else if (query.timeframe === "week") {
     const nextWeek = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     startsFilter.lte = nextWeek;
@@ -865,7 +902,7 @@ export async function uploadExperienceCover(
   const processed = await processCoverImage(fileBuffer);
   const newKey = buildExperienceCoverKey(id, processed.extension);
 
-  await storage.putObject(newKey, processed.buffer, processed.mimeType);
+  await putCoverImage(storage, newKey, processed);
 
   let previousKey: string | undefined;
   let updatedRow: ExperienceRow;
@@ -911,7 +948,7 @@ export async function uploadExperienceCover(
     });
   } catch (error) {
     try {
-      await storage.deleteObject(newKey);
+      await deleteCoverImage(storage, newKey);
     } catch {
       // Best-effort compensating cleanup on DB failure.
     }
@@ -921,7 +958,7 @@ export async function uploadExperienceCover(
   let cleanupFailed = false;
   if (previousKey && previousKey !== newKey) {
     try {
-      await storage.deleteObject(previousKey);
+      await deleteCoverImage(storage, previousKey);
     } catch {
       cleanupFailed = true;
     }
@@ -958,7 +995,7 @@ export async function removeExperienceCover(
   let cleanupFailed = false;
   if (storage && previousKey) {
     try {
-      await storage.deleteObject(previousKey);
+      await deleteCoverImage(storage, previousKey);
     } catch {
       cleanupFailed = true;
     }
@@ -971,7 +1008,8 @@ export async function getPublicExperienceCover(
   db: PrismaClient,
   id: string,
   storage: ObjectStorage | undefined,
-  viewerUserId?: string
+  viewerUserId?: string,
+  image: CoverImageQuery = {}
 ) {
   if (!storage) {
     throw new AppError(503, "STORAGE_UNAVAILABLE", "Image storage is temporarily unavailable.");
@@ -1003,14 +1041,19 @@ export async function getPublicExperienceCover(
     throw new AppError(404, "COVER_NOT_FOUND", "Cover image not found.");
   }
 
-  const object = await storage.getObject(row.coverImage.storageKey);
+  const object = await getCoverImage(
+    storage, row.coverImage.storageKey, row.coverImage.mimeType, image.size
+  );
   if (!object) {
     throw new AppError(404, "COVER_NOT_FOUND", "Cover image not found.");
   }
 
   return {
     body: object.body,
-    mimeType: row.coverImage.mimeType,
+    mimeType: object.mimeType,
+    // Private club covers must be authorized on every view.
+    cacheable:
+      row.community?.visibility !== "PRIVATE" && image.v === imageVersion(row.coverImage.storageKey),
   };
 }
 

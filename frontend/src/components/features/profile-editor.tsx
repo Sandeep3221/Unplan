@@ -1,14 +1,18 @@
 "use client";
 
 import Image from "next/image";
-import { useState, type FormEvent } from "react";
-import { ArrowLeft, CheckCircle, MapPin, User, WarningCircle } from "@phosphor-icons/react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, Camera, CheckCircle, MapPin, User, WarningCircle } from "@phosphor-icons/react";
 import { account } from "@/services/account";
+import { resolveApiMediaUrl } from "@/lib/api";
+import { shrinkPhoto } from "@/lib/shrink-photo";
 import { Button } from "@/components/ui/button";
 import { Field, inputBaseClasses } from "@/components/ui/field";
 import { InterestIcon } from "@/lib/interests";
 import { useProfileOptions } from "@/hooks/member-queries";
 import type { Profile } from "@/types/profile";
+
+const maxPhotoBytes = 5 * 1024 * 1024;
 
 export function ProfileEditor({
   profile,
@@ -26,13 +30,36 @@ export function ProfileEditor({
     profile.interests.map((row) => row.interest.id)
   );
   const [bio, setBio] = useState(profile.bio ?? "");
-  const [image, setImage] = useState(profile.profileImageUrl ?? "");
+  // Undefined keeps the current photo and null removes it.
+  const [photo, setPhoto] = useState<{ file: File; preview: string } | null>();
   const [previewBroken, setPreviewBroken] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
   const options = useProfileOptions();
   const choices = options.data;
   const [formMessage, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const message = formMessage || (options.isError ? "Unable to load profile options." : "");
+
+  useEffect(() => () => {
+    if (photo) URL.revokeObjectURL(photo.preview);
+  }, [photo]);
+
+  async function choosePhoto(file: File | undefined) {
+    if (photoInput.current) photoInput.current.value = "";
+    if (!file) return;
+    setMessage("");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setMessage("Choose a JPEG, PNG, or WebP photo.");
+      return;
+    }
+    const smaller = await shrinkPhoto(file, 1024);
+    if (smaller.size > maxPhotoBytes) {
+      setMessage("Choose a photo of 5 MB or less.");
+      return;
+    }
+    setPreviewBroken(false);
+    setPhoto({ file: smaller, preview: URL.createObjectURL(smaller) });
+  }
 
   function toggleInterest(id: string, checked: boolean) {
     setMessage("");
@@ -60,7 +87,7 @@ export function ProfileEditor({
       if (!result.available) throw Error("That username is already taken.");
       if (!interestIds.length) throw Error("Choose at least one interest.");
 
-      const saved = await account<Profile>("/me", {
+      let saved = await account<Profile>("/me", {
         method: "PATCH",
         body: JSON.stringify({
           displayName: name,
@@ -68,9 +95,15 @@ export function ProfileEditor({
           locationId,
           interestIds,
           bio: bio || null,
-          profileImageUrl: image || null,
         }),
       });
+      if (photo) {
+        const body = new FormData();
+        body.append("image", photo.file);
+        saved = await account<Profile>("/avatar", { method: "PUT", body });
+      } else if (photo === null && profile.profileImageUrl) {
+        saved = await account<Profile>("/avatar", { method: "DELETE" });
+      }
       onSave(saved);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to save your profile.");
@@ -80,7 +113,7 @@ export function ProfileEditor({
   }
 
   const optionsReady = Boolean(choices?.locations.length && choices?.interests.length);
-  const validHttpsUrl = image.startsWith("https://") && !previewBroken;
+  const photoUrl = previewBroken ? null : photo ? photo.preview : photo === null ? null : resolveApiMediaUrl(profile.profileImageUrl);
 
   return (
     <form
@@ -100,14 +133,14 @@ export function ProfileEditor({
       </div>
 
       <div className="mt-6 grid gap-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-4">
           <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--surface-tint)] text-[var(--ink-muted)] ring-1 ring-[var(--border)]">
-            {validHttpsUrl ? (
+            {photoUrl ? (
               <Image
                 unoptimized
                 referrerPolicy="no-referrer"
-                src={image}
-                alt="Profile preview"
+                src={photoUrl}
+                alt="Profile photo"
                 fill
                 onError={() => setPreviewBroken(true)}
                 className="object-cover"
@@ -116,17 +149,27 @@ export function ProfileEditor({
               <User className="h-7 w-7" weight="regular" aria-hidden="true" />
             )}
           </div>
-          <div className="flex-1">
-            <Field
-              label="Photo URL (HTTPS)"
-              type="url"
-              placeholder="https://example.com/photo.jpg"
-              value={image}
-              onChange={(e) => {
-                setPreviewBroken(false);
-                setImage(e.target.value);
-              }}
-            />
+          <div className="grid min-w-0 gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={photoInput}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                aria-label="Profile photo file"
+                className="hidden"
+                onChange={(e) => void choosePhoto(e.target.files?.[0])}
+              />
+              <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => photoInput.current?.click()}>
+                <Camera className="size-4" weight="regular" aria-hidden="true" />
+                <span>{photoUrl ? "Change photo" : "Upload photo"}</span>
+              </Button>
+              {photoUrl && (
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => setPhoto(null)}>
+                  Remove
+                </Button>
+              )}
+            </div>
+            <p className="text-xs text-[var(--ink-muted)]">JPEG, PNG, or WebP. Saved when you save your profile.</p>
           </div>
         </div>
 

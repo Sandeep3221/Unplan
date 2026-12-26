@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "../../generated/prisma/client.ts";
 import type { TemporalState } from "../experiences/experiences.service.ts";
 import { AppError } from "../../lib/http-error.ts";
+import { processAvatarImage } from "../../lib/image.ts";
+import { versionedImageUrl, type ObjectStorage } from "../../lib/storage.ts";
 import { recordNotificationEvent } from "../notifications/notifications.events.ts";
 import type { Identity } from "../auth/neon.ts";
 import type { ProfileChanges } from "./validation.ts";
@@ -68,12 +71,86 @@ export function saveProfile(db: PrismaClient, userId: string, changes: ProfileCh
   });
 }
 
+const avatarPath = /^\/api\/v1\/avatars\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.webp)$/;
+
+function avatarStorageKey(profileImageUrl: string | null): string | null {
+  const file = profileImageUrl && avatarPath.exec(profileImageUrl)?.[1];
+  return file ? `avatars/${file}` : null;
+}
+
+function requireStorage(storage?: ObjectStorage): ObjectStorage {
+  if (!storage) {
+    throw new AppError(503, "STORAGE_UNAVAILABLE", "Image storage is temporarily unavailable.");
+  }
+  return storage;
+}
+
+/** Swaps the stored photo path and removes the previous upload once the change commits. */
+async function replaceAvatar(
+  db: PrismaClient,
+  userId: string,
+  profileImageUrl: string | null,
+  storage?: ObjectStorage
+) {
+  const { previous, profile } = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "public"."User" WHERE id = ${userId}::uuid FOR UPDATE`;
+    const current = await tx.user.findUniqueOrThrow({
+      where: { id: userId, status: "ACTIVE" },
+      select: { profileImageUrl: true },
+    });
+    const profile = await tx.user.update({
+      where: { id: userId },
+      data: { profileImageUrl },
+      select: profileFields,
+    });
+    return { previous: avatarStorageKey(current.profileImageUrl), profile };
+  });
+  // The photo is already replaced, so a failed cleanup only leaves an unreferenced object.
+  if (previous) await storage?.deleteObject(previous).catch(() => {});
+  return profile;
+}
+
+export async function uploadAvatar(
+  db: PrismaClient,
+  userId: string,
+  fileBuffer: Buffer,
+  storage?: ObjectStorage
+) {
+  const store = requireStorage(storage);
+  const photo = await processAvatarImage(fileBuffer);
+  const file = `${userId}/${randomUUID()}.webp`;
+  await store.putObject(`avatars/${file}`, photo, "image/webp");
+  try {
+    return await replaceAvatar(db, userId, `/api/v1/avatars/${file}`, store);
+  } catch (error) {
+    await store.deleteObject(`avatars/${file}`).catch(() => {});
+    throw error;
+  }
+}
+
+export function removeAvatar(db: PrismaClient, userId: string, storage?: ObjectStorage) {
+  return replaceAvatar(db, userId, null, storage);
+}
+
+/** Serves a photo only while an active account still uses it. */
+export async function readAvatar(db: PrismaClient, path: string, storage?: ObjectStorage) {
+  const store = requireStorage(storage);
+  const key = avatarStorageKey(path);
+  const owner = key && await db.user.findFirst({
+    where: { id: key.split("/")[1], profileImageUrl: path, status: "ACTIVE" },
+    select: { id: true },
+  });
+  const photo = owner ? await store.getObject(key) : null;
+  if (!photo) throw new AppError(404, "IMAGE_NOT_FOUND", "Profile photo not found.");
+  return photo.body;
+}
+
 const publicHostedInclude = {
   category: { select: { id: true, name: true, slug: true } },
   location: { select: { id: true, name: true, district: true, state: true, country: true } },
   community: { select: { id: true, slug: true, name: true, visibility: true, status: true } },
   host: { select: { username: true, displayName: true, profileImageUrl: true } },
-  coverImage: { select: { id: true, mimeType: true, fileSize: true } },
+  coverImage: { select: { id: true, storageKey: true, mimeType: true, fileSize: true } },
   _count: { select: { participants: { where: { status: "CONFIRMED" } } } },
   participants: {
     where: { status: "CONFIRMED" },
@@ -121,7 +198,7 @@ function formatHostedExperience(row: PublicHostedRow, now: Date) {
           id: row.coverImage.id,
           mimeType: row.coverImage.mimeType,
           fileSize: row.coverImage.fileSize,
-          url: `/api/v1/experiences/${row.id}/cover`,
+          url: versionedImageUrl(`/api/v1/experiences/${row.id}/cover`, row.coverImage.storageKey),
         }
       : null,
     publishedAt: row.publishedAt?.toISOString() ?? null,
@@ -231,10 +308,10 @@ export async function readPublicProfile(
       location: row.community.location,
       activeMemberCount: row.community._count.members,
       avatarUrl: row.community.avatarStorageKey
-        ? `/api/v1/communities/${row.community.id}/avatar`
+        ? versionedImageUrl(`/api/v1/communities/${row.community.id}/avatar`, row.community.avatarStorageKey)
         : null,
       coverUrl: row.community.coverStorageKey
-        ? `/api/v1/communities/${row.community.id}/cover`
+        ? versionedImageUrl(`/api/v1/communities/${row.community.id}/cover`, row.community.coverStorageKey)
         : null,
     })),
     ...(viewerUserId

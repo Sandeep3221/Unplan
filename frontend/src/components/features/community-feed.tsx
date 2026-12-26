@@ -521,7 +521,7 @@ export function CommunityFeed({
                         <Image
                           unoptimized
                           referrerPolicy="no-referrer"
-                          src={post.author.profileImageUrl}
+                          src={resolveApiMediaUrl(post.author.profileImageUrl)!}
                           alt={authorName}
                           fill
                           className="object-cover"

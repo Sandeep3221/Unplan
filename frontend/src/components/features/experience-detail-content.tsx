@@ -192,7 +192,7 @@ export function ExperienceDetailContent({ experience }: { experience: PublicExpe
                     <Image
                       unoptimized
                       referrerPolicy="no-referrer"
-                      src={experience.host.profileImageUrl}
+                      src={resolveApiMediaUrl(experience.host.profileImageUrl)!}
                       alt={hostName}
                       fill
                       className="object-cover"
@@ -218,7 +218,7 @@ export function ExperienceDetailContent({ experience }: { experience: PublicExpe
                     <Image
                       unoptimized
                       referrerPolicy="no-referrer"
-                      src={experience.host.profileImageUrl}
+                      src={resolveApiMediaUrl(experience.host.profileImageUrl)!}
                       alt={hostName}
                       fill
                       className="object-cover"
