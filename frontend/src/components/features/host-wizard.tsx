@@ -21,6 +21,7 @@ import {
   Users,
   WarningCircle,
 } from "@phosphor-icons/react";
+import { shrinkPhoto } from "@/lib/shrink-photo";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { Field, inputBaseClasses } from "@/components/ui/field";
 import {
@@ -348,26 +349,24 @@ export function HostWizard({
       setError("Upload a JPEG, PNG, or WebP image.");
       return;
     }
-    if (file.size > MAX_COVER_BYTES) {
-      setError("Cover image must be 5 MB or smaller.");
-      return;
-    }
 
     setBusy(true);
     setUploadProgress(0);
     try {
+      const photo = await shrinkPhoto(file, 1920);
+      if (photo.size > MAX_COVER_BYTES) throw new Error("Cover image must be 5 MB or smaller.");
       let targetId = experienceId;
       if (!targetId) {
         const created = await persistExperience();
         targetId = created.id;
       }
 
-      const updated = await uploadExperienceCover(targetId, file, (pct) => {
+      const updated = await uploadExperienceCover(targetId, photo, (pct) => {
         setUploadProgress(pct);
       });
       if (!alive.current) return;
       setHasCover(Boolean(updated.coverImage));
-      setCoverPreviewUrl(URL.createObjectURL(file));
+      setCoverPreviewUrl(URL.createObjectURL(photo));
       setNotice("Cover photo uploaded.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to upload cover image.");

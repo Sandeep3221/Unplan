@@ -16,7 +16,8 @@ export default async function proxy(request: NextRequest) {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' https: blob: data:",
+    // Local development serves API images over plain HTTP.
+    `img-src 'self' https: blob: data:${development ? ` ${new URL(apiBaseUrl).origin}` : ""}`,
     "font-src 'self'",
     `connect-src 'self' ${connections.join(" ")}`,
     "frame-src 'none'",

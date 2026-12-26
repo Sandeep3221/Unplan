@@ -21,6 +21,8 @@ All `/api/v1/account/*` endpoints require `Authorization: Bearer <Neon JWT>`, a 
 | `GET /api/v1/account/interests` | List member interests sorted by name. |
 | `GET /api/v1/account/username?username=...` | Return `{available: boolean}` for username availability. |
 | `PUT /api/v1/account/onboarding` | Save `displayName`, `username`, `locationId`, and `interestIds` atomically and complete onboarding. |
+| `PUT /api/v1/account/avatar` | Upload or replace the profile photo via `multipart/form-data` field `image` (JPEG/PNG/WebP, max 5 MB). Crops to a 320px WebP, strips metadata, removes the previous upload and returns the profile. |
+| `DELETE /api/v1/account/avatar` | Remove the profile photo and its stored object. Returns the profile. |
 | `PATCH /api/v1/account/me` | Update profile fields (`bio` max 300, HTTPS `profileImageUrl`, etc.). |
 | `GET /api/v1/account/experiences` | List experiences hosted by the caller. Optional `lifecycle` filter (`all`, `draft`, `upcoming`, `ongoing`, `past`, `cancelled`). Includes private `meetingPoint`, coordinates, and `confirmedCount`. |
 | `GET /api/v1/account/experiences/:id` | Read host owner-detail and draft preview for an owned experience (`403 FORBIDDEN` for non-owners). |
@@ -32,12 +34,13 @@ All `/api/v1/account/*` endpoints require `Authorization: Bearer <Neon JWT>`, a 
 
 | Endpoint | Request and result |
 | --- | --- |
-| `GET /api/v1/categories` | List active experience categories ordered by `displayOrder`, `name`. |
-| `GET /api/v1/locations` | List supported towns sorted by name. |
+| `GET /api/v1/categories` | List active experience categories ordered by `displayOrder`, `name`. Browsers can reuse it for 60 seconds. |
+| `GET /api/v1/locations` | List supported towns sorted by name. Browsers can reuse it for 60 seconds. |
+| `GET /api/v1/avatars/:userId/:file` | Profile photo bytes while an active account still uses that photo, otherwise `404`. |
 | `GET /api/v1/users/:username` | Public host profile (`displayName`, `username`, `profileImageUrl`, `bio`, `location`, `interests`, and active upcoming `hostedExperiences`). Returns `404` for unknown, suspended, or un-onboarded accounts; omits `email` and auth IDs. |
 | `GET /api/v1/experiences` | Paginated published experiences. Filters: `locationId`, `categoryId`, `category` (slug), `type`, `q`, `timeframe` (`upcoming \| today \| week \| month \| all`), `from`/`to`, `sort` (`upcoming \| newest`), `page`, `limit` (1-24). Includes `confirmedCount`, `remainingSpots`, and up to 3 `confirmedAvatars`. With optional bearer auth, also includes batched `isSaved`, `myParticipationStatus`, and `isHost`. Excludes `DRAFT`, `CANCELLED`, and ended experiences unless `timeframe=all`. |
 | `GET /api/v1/experiences/:slug` | Public details for a `PUBLISHED` or `CANCELLED` experience (`404` for drafts) including `confirmedCount`, `remainingSpots`, and up to 3 `confirmedAvatars`. Omits `meetingPoint`, coordinates, and host `email`. |
-| `GET /api/v1/experiences/:id/cover` | Stream public cover image for a `PUBLISHED` experience (`404` for drafts/missing covers, `503 STORAGE_UNAVAILABLE` if storage is unconfigured). |
+| `GET /api/v1/experiences/:id/cover` | Stream public cover image for a `PUBLISHED` experience. `size=card` returns an 800px WebP copy, or the full cover when no copy exists. API responses include a `v` parameter that identifies the stored image (also on community images). (`404` for drafts/missing covers, `503 STORAGE_UNAVAILABLE` if storage is unconfigured). |
 
 ## Host Experience Management
 
@@ -162,4 +165,4 @@ All `/api/v1/admin/*` routes enforce `requirePlatformRole` using current databas
 
 ## Phase 9 response policy
 
-Responses vary on Authorization. Mutable or identity-dependent data and media use private no-store caching. The private community image routes return 404 when a current active membership cannot be verified. Readiness returns 503 when PostgreSQL cannot serve the Phase 8 schema.
+Responses vary on Authorization. Mutable or identity-dependent data and private media use private no-store caching. Public covers, public club images and profile photos allow one day of browser caching when the request carries the current `v` value. Each client address can make 600 requests per minute (`429 RATE_LIMITED`) when the proxy identifies it. `timeframe=today` ends at midnight in India. The private community image routes return 404 when a current active membership cannot be verified. Readiness returns 503 when PostgreSQL cannot serve the Phase 8 schema.

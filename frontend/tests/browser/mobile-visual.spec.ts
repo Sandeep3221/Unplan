@@ -33,7 +33,7 @@ async function verifyHeader(page: Page, width: number) {
       const { left, right, width, height } = node.getBoundingClientRect();
       return { name: node.getAttribute("aria-label") ?? node.textContent?.trim(), left, right, width, height };
     }).sort((left, right) => left.left - right.left));
-  expect(bounds.length).toBe(width < 768 ? 3 : 11);
+  expect(bounds.length).toBe(width < 768 ? 3 : 10);
   for (const [index, rectangle] of bounds.entries()) {
     expect(rectangle.left, rectangle.name).toBeGreaterThanOrEqual(15);
     expect(rectangle.right, rectangle.name).toBeLessThanOrEqual(width - 15);
@@ -87,7 +87,7 @@ for (const width of [320, 360, 375, 390, 414, 430, 768, 1024, 1440]) {
         await expect(page.getByRole("link", { name: "Notifications (303 unread)" })).toContainText("99+");
       } else {
         await expect(mobileNav).toBeHidden();
-        await expect(page.getByRole("navigation", { name: "Application" }).getByRole("link")).toHaveCount(6);
+        await expect(page.getByRole("navigation", { name: "Application" }).getByRole("link")).toHaveCount(5);
       }
       await screenshot(page, `discover-${width}-${colorScheme}`);
     });
@@ -158,6 +158,42 @@ test.describe("320px mobile interactions", () => {
       await screenshot(page, `discover-${state}-320-light`);
     });
   }
+
+  test("profile photo can be chosen, removed and uploaded with the profile", async ({ page }) => {
+    await installMobileFixtures(page);
+    const calls: string[] = [];
+    let saved: Record<string, unknown> = {};
+    const profile = { id: "mira", username: "mira", displayName: "Mira", email: "mira@example.test", bio: null, role: "USER",
+      status: "ACTIVE", onboardingComplete: true, profileImageUrl: "/api/v1/avatars/mira/new.webp",
+      location: { id: "siliguri", name: "Siliguri" }, interests: [] };
+    await page.route(/\/account\/(?:me|avatar|username)(?:\?|$)/, async (route) => {
+      const method = route.request().method();
+      const path = new URL(route.request().url()).pathname.split("/account")[1];
+      if (path === "/username") return route.fulfill({ json: { success: true, data: { available: true } } });
+      if (method === "GET" || method === "OPTIONS") return route.fallback();
+      calls.push(`${method} ${path}`);
+      if (path === "/me") saved = route.request().postDataJSON();
+      else expect(route.request().headers()["content-type"]).toContain("multipart/form-data");
+      await route.fulfill({ json: { success: true, data: profile } });
+    });
+    await page.goto("/home/profile");
+    await page.getByRole("button", { name: "Edit profile" }).click();
+    const file = page.getByLabel("Profile photo file");
+    await file.setInputFiles("public/images/camping-host.jpg");
+    await expect(page.getByRole("img", { name: "Profile photo" })).toBeVisible();
+    await screenshot(page, "profile-photo-320-light");
+    await expectNoPageOverflow(page);
+    await page.getByRole("button", { name: "Remove" }).click();
+    await expect(page.getByRole("img", { name: "Profile photo" })).toHaveCount(0);
+    await file.setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes") });
+    await expect(page.getByText("Choose a JPEG, PNG, or WebP photo.")).toBeVisible();
+    await file.setInputFiles("public/images/camping-host.jpg");
+    await page.getByLabel("Username").fill("mira_das");
+    await page.getByRole("button", { name: "Save profile" }).click();
+    await expect.poll(() => calls).toEqual(["PATCH /me", "PUT /avatar"]);
+    expect(saved).not.toHaveProperty("profileImageUrl");
+    await expect(page.getByRole("button", { name: "Edit profile" })).toBeVisible();
+  });
 
   test("profile gives mobile access to theme, safety, staff navigation and sign out", async ({ page }) => {
     await installMobileFixtures(page);

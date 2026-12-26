@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Compass, MapPin, Sparkle } from "@phosphor-icons/react/ssr";
@@ -37,6 +37,8 @@ export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default async function HomePage() {
   const site = process.env.NEXT_PUBLIC_SITE_URL;
+  // The member page checks the session itself. This only picks the more useful link.
+  const signedIn = (await cookies()).has("__Secure-neon-auth.session_token");
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const siteData = site ? JSON.stringify({ "@context": "https://schema.org", "@type": "WebSite", name: "Unplan", url: site }).replace(/</g, "\\u003c") : null;
   return (
@@ -68,7 +70,7 @@ export default async function HomePage() {
               </HeroEntrance>
               <HeroEntrance delay={0.15} className="mt-5 flex flex-wrap items-center gap-2 sm:mt-8 sm:gap-3">
                 <Link
-                  href="/home/discover"
+                  href={signedIn ? "/home/discover" : "/explore"}
                   className={buttonClasses({ variant: "primary", size: "lg" })}
                 >
                   Discover experiences

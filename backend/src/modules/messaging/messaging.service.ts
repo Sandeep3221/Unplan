@@ -3,7 +3,7 @@ import { Prisma, type PrismaClient } from "../../generated/prisma/client.ts";
 import { AppError } from "../../lib/http-error.ts";
 import { processImage } from "../../lib/image.ts";
 import { conversationAccessConditions, conversationAccessJoins, type RealtimeService } from "../../lib/realtime.ts";
-import { buildMessageAttachmentKey, type ObjectStorage } from "../../lib/storage.ts";
+import { buildMessageAttachmentKey, versionedImageUrl, type ObjectStorage } from "../../lib/storage.ts";
 import {
   markConversationMessageNotificationsRead,
   recordNotificationEvent,
@@ -131,16 +131,16 @@ function formatConversationMeta(
     title = c.experience.title || "Experience group chat";
     subtitle = "Experience group chat";
     avatarUrl = c.experience.coverImage
-      ? `/api/v1/experiences/${c.experience.id}/cover`
+      ? versionedImageUrl(`/api/v1/experiences/${c.experience.id}/cover`, c.experience.coverImage.storageKey) + "&size=card"
       : null;
     contextHref = `/experiences/${c.experience.slug}`;
   } else if (c.type === "COMMUNITY" && c.community) {
     title = c.community.name;
     subtitle = "Community chat";
     avatarUrl = c.community.avatarStorageKey
-      ? `/api/v1/communities/${c.community.id}/avatar`
+      ? versionedImageUrl(`/api/v1/communities/${c.community.id}/avatar`, c.community.avatarStorageKey)
       : c.community.coverStorageKey
-        ? `/api/v1/communities/${c.community.id}/cover`
+        ? versionedImageUrl(`/api/v1/communities/${c.community.id}/cover`, c.community.coverStorageKey) + "&size=card"
         : null;
     contextHref = `/communities/${c.community.slug}`;
   }
@@ -210,7 +210,7 @@ export async function createOrOpenDirectConversation(
       const result = await db.$transaction(async (tx) => {
         const existing = await tx.conversation.findUnique({
           where: { directPairKey: pairKey },
-          include: conversationAccessInclude,
+          include: conversationAccessInclude(senderId),
         });
 
         if (existing) {
@@ -236,7 +236,7 @@ export async function createOrOpenDirectConversation(
                 ...(intro ? { lastMessageSeq: nextSeq, lastActivityAt: reopenNow } : {}),
                 updatedAt: reopenNow,
               },
-              include: conversationAccessInclude,
+              include: conversationAccessInclude(senderId),
             });
             if (intro) {
               await tx.message.create({
@@ -317,7 +317,7 @@ export async function createOrOpenDirectConversation(
 
         const loaded = await tx.conversation.findUniqueOrThrow({
           where: { id: conversation.id },
-          include: conversationAccessInclude,
+          include: conversationAccessInclude(senderId),
         });
         const evaluation = await evaluateConversationAccess(tx, loaded, senderId);
         return formatConversationMeta(evaluation, senderId);
@@ -494,7 +494,7 @@ export async function respondToDirectRequest(
   return db.$transaction(async (tx) => {
     const existing = await tx.conversation.findUnique({
       where: { id: conversationId },
-      include: conversationAccessInclude,
+      include: conversationAccessInclude(userId),
     });
     if (!existing || existing.type !== "DIRECT") {
       throw new AppError(404, "CONVERSATION_NOT_FOUND", "Direct conversation not found.");
@@ -526,7 +526,7 @@ export async function respondToDirectRequest(
 
     const refreshed = await tx.conversation.findUniqueOrThrow({
       where: { id: conversationId },
-      include: conversationAccessInclude,
+      include: conversationAccessInclude(userId),
     });
     if (decision === "ACCEPTED") {
       await recordNotificationEvent(tx, {
@@ -607,7 +607,7 @@ async function resolveAccessibleMemberConversations(
     },
     include: {
       conversation: {
-        include: conversationAccessInclude,
+        include: conversationAccessInclude(userId),
       },
     },
     orderBy: [{ conversation: { lastActivityAt: "desc" } }],
@@ -1160,7 +1160,7 @@ export async function sendMessage(
 
     const existingConvo = await tx.conversation.findUnique({
       where: { id: conversationId },
-      include: conversationAccessInclude,
+      include: conversationAccessInclude(userId),
     });
     if (!existingConvo) {
       throw new AppError(404, "CONVERSATION_NOT_FOUND", "Conversation not found.");

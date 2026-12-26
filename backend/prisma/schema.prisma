@@ -3,6 +3,7 @@ generator client {
   output              = "../src/generated/prisma"
   moduleFormat        = "esm"
   importFileExtension = "ts"
+  previewFeatures     = ["relationJoins"]
 }
 
 datasource db {

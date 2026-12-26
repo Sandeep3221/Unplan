@@ -1,7 +1,5 @@
 "use client";
 
-import { authClient } from "./client";
-
 const refreshMarginMs = 15_000;
 const retryDelayMs = 3_000;
 
@@ -70,7 +68,9 @@ export function getBearerToken(): Promise<string> {
 
   const requestGeneration = generation;
   // The SDK shares its get-session cache with /token. The dedicated token response has its own lifetime.
-  pending = authClient.token({ fetchOptions: { headers: { "X-Force-Fetch": "true" } } })
+  // Loading the SDK on first use keeps it out of the landing page and public browsing.
+  pending = import("./client")
+    .then(({ authClient }) => authClient.token({ fetchOptions: { headers: { "X-Force-Fetch": "true" } } }))
     .then(({ data, error }) => {
       const token = data?.token;
       const claims = token ? readClaims(token) : null;

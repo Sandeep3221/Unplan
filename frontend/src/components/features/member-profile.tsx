@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   User,
 } from "@phosphor-icons/react";
+import { resolveApiMediaUrl } from "@/lib/api";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { InterestIcon } from "@/lib/interests";
@@ -73,7 +74,7 @@ export function MemberProfile({
               <Image
                 unoptimized
                 referrerPolicy="no-referrer"
-                src={profile.profileImageUrl}
+                src={resolveApiMediaUrl(profile.profileImageUrl)!}
                 alt={profile.displayName || "Profile avatar"}
                 fill
                 onError={() => setImgFailed(true)}

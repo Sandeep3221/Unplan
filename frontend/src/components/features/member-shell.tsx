@@ -14,7 +14,6 @@ import {
   ChatCircleDots,
   Compass,
   GearSix,
-  MagnifyingGlass,
   PlusCircle,
   ShieldCheck,
   SignOut,
@@ -22,6 +21,7 @@ import {
   User,
   UsersThree,
 } from "@phosphor-icons/react";
+import { resolveApiMediaUrl } from "@/lib/api";
 import { NotificationTypeIcon } from "./notification-type-icon";
 import { Brand } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
@@ -42,7 +42,6 @@ import type { Profile } from "@/types/profile";
 
 export const desktopNavItems = [
   { path: "discover", label: "Discover", icon: Compass },
-  { path: "explore", label: "Explore", icon: MagnifyingGlass },
   { path: "communities", label: "Communities", icon: UsersThree },
   { path: "host", label: "Host", icon: PlusCircle },
   { path: "my-activities", label: "My Activities", icon: CalendarBlank },
@@ -84,7 +83,7 @@ function AvatarBadge({ profile }: { profile: Profile | null }) {
         <Image
           unoptimized
           referrerPolicy="no-referrer"
-          src={profile.profileImageUrl}
+          src={resolveApiMediaUrl(profile.profileImageUrl)!}
           alt=""
           fill
           onError={() => setImgFailed(true)}
@@ -306,7 +305,7 @@ export function MemberShell({
             <nav aria-label="Application" className="hidden min-w-0 items-center gap-0.5 md:flex lg:gap-1">
               {desktopNavItems.map((item) => {
                 const Icon = item.icon;
-                const active = section === item.path;
+                const active = section === item.path || (item.path === "discover" && section === "explore");
                 return (
                   <Link
                     key={item.path}

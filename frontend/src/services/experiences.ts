@@ -20,7 +20,7 @@ import type {
   SavedExperiencesResponse,
 } from "@/types/experience";
 
-export { resolveApiMediaUrl } from "@/lib/api";
+export { cardImagePath, resolveApiMediaUrl } from "@/lib/api";
 export { tryGetBearerToken } from "@/lib/auth/token";
 
 export async function requestJson<T>(
@@ -45,11 +45,11 @@ export async function requestJson<T>(
 }
 
 export function getCategories(signal?: AbortSignal): Promise<CategoryOption[]> {
-  return requestJson<CategoryOption[]>("/categories", { signal });
+  return requestJson<CategoryOption[]>("/categories", { signal, cache: "default" });
 }
 
 export function getPublicLocations(signal?: AbortSignal): Promise<LocationOption[]> {
-  return requestJson<LocationOption[]>("/locations", { signal });
+  return requestJson<LocationOption[]>("/locations", { signal, cache: "default" });
 }
 
 export interface DiscoverFilters {

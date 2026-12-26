@@ -5,7 +5,7 @@ import { AuthorizedMediaImage } from "@/components/ui/authorized-media-image";
 import Link from "next/link";
 import { Lock, MapPin, UsersThree } from "@phosphor-icons/react";
 import { InterestIcon } from "@/lib/interests";
-import { resolveApiMediaUrl } from "@/services/experiences";
+import { cardImagePath, resolveApiMediaUrl } from "@/services/experiences";
 import type { CommunitySummary } from "@/types/community";
 
 export function CommunityCard({
@@ -15,7 +15,8 @@ export function CommunityCard({
   community: CommunitySummary;
   className?: string;
 }) {
-  const coverUrl = resolveApiMediaUrl(community.coverUrl);
+  const coverPath = cardImagePath(community.coverUrl);
+  const coverUrl = resolveApiMediaUrl(coverPath);
   const avatarUrl = resolveApiMediaUrl(community.avatarUrl);
   const href = `/communities/${community.slug}`;
 
@@ -40,7 +41,7 @@ export function CommunityCard({
       >
         <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-[var(--surface-subtle)]">
           {coverUrl && community.visibility === "PRIVATE" ? (
-            <AuthorizedMediaImage apiPath={community.coverUrl} alt={community.name} />
+            <AuthorizedMediaImage apiPath={coverPath} alt={community.name} />
           ) : coverUrl ? (
             <Image
               unoptimized

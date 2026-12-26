@@ -1,4 +1,5 @@
 import type { PrismaClient } from "../../generated/prisma/client.ts";
+import { describeError } from "../../lib/log-error.ts";
 import type { PushDeliveryService } from "./notifications.push.ts";
 import {
   cleanupNotificationData,
@@ -33,8 +34,8 @@ export function startNotificationWorker(options: {
           pushService: options.pushService,
           logger: options.logger,
         });
-      } catch {
-        options.logger.error({}, "Notification outbox tick failed");
+      } catch (error) {
+        options.logger.error(describeError(error), "Notification outbox tick failed");
       } finally {
         outboxInFlight = null;
       }
@@ -56,8 +57,8 @@ export function startNotificationWorker(options: {
           lastCleanupAt = nowMs;
           await cleanupNotificationData(options.db, options.retentionDays);
         }
-      } catch {
-        options.logger.error({}, "Scheduled reminder tick failed");
+      } catch (error) {
+        options.logger.error(describeError(error), "Scheduled reminder tick failed");
       } finally {
         reminderInFlight = null;
       }

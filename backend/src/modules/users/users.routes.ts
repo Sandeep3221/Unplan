@@ -1,13 +1,25 @@
 import { Router } from "express";
 import type { RequestHandler } from "express";
+import multer from "multer";
 import type { PrismaClient } from "../../generated/prisma/client.ts";
 import { sendError, sendSuccess } from "../../lib/api-response.ts";
+import { AppError } from "../../lib/http-error.ts";
+import { MAX_COVER_BYTES } from "../../lib/image.ts";
+import type { ObjectStorage } from "../../lib/storage.ts";
+import { createRateLimiter } from "../../middleware/rate-limit.ts";
 import { optionalActiveMember, requireActiveMember, restoreExpiredSuspension } from "../auth/member.ts";
 import { authenticate } from "../auth/neon.ts";
-import { readProfile, readProfileByIdentity, readPublicProfile, saveProfile, syncIdentity } from "./users.service.ts";
+import {
+  readAvatar, readProfile, readProfileByIdentity, readPublicProfile, removeAvatar, saveProfile, syncIdentity, uploadAvatar,
+} from "./users.service.ts";
 import { onboarding, profileUpdate, username } from "./validation.ts";
 
-export function accountRouter(db: PrismaClient | undefined, authUrl?: string) {
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_COVER_BYTES, files: 1, fields: 2 },
+});
+
+export function accountRouter(db: PrismaClient | undefined, authUrl?: string, storage?: ObjectStorage) {
   const router = Router();
   const profile: RequestHandler = async (_req, res) => {
     if (!db) return sendError(res, 503, "DATABASE_UNAVAILABLE", "Database is unavailable.");
@@ -41,6 +53,18 @@ export function accountRouter(db: PrismaClient | undefined, authUrl?: string) {
     const data = profileUpdate.parse(req.body);
     sendSuccess(res, await saveProfile(db, res.locals.userId, data, false));
   });
+  const avatarLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 10,
+    message: "Too many photo changes. Wait a moment and try again.",
+  });
+  router.put("/avatar", avatarLimiter, upload.single("image"), async (req, res) => {
+    if (!req.file?.buffer) throw new AppError(400, "MISSING_FILE", "Attach a JPEG, PNG, or WebP photo.");
+    sendSuccess(res, await uploadAvatar(db, res.locals.userId, req.file.buffer, storage));
+  });
+  router.delete("/avatar", avatarLimiter, async (_req, res) => {
+    sendSuccess(res, await removeAvatar(db, res.locals.userId, storage));
+  });
   router.get("/username", async (req, res) => {
     const name = username.parse(req.query.username);
     const owner = await db.user.findUnique({ where: { username: name }, select: { id: true } });
@@ -51,6 +75,21 @@ export function accountRouter(db: PrismaClient | undefined, authUrl?: string) {
   });
   router.get("/interests", async (_req, res) => {
     sendSuccess(res, await db.interest.findMany({ orderBy: { name: "asc" } }));
+  });
+  return router;
+}
+
+export function avatarsRouter(db: PrismaClient | undefined, storage?: ObjectStorage) {
+  const router = Router();
+  router.get("/:userId/:file", async (req, res) => {
+    if (!db) return sendError(res, 503, "DATABASE_UNAVAILABLE", "Database is unavailable.");
+    const photo = await readAvatar(db, `/api/v1/avatars/${req.params.userId}/${req.params.file}`, storage);
+    res.set({
+      "Content-Type": "image/webp",
+      "Cache-Control": "private, max-age=86400",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.send(photo);
   });
   return router;
 }

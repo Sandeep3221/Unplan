@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "@phosphor-icons/react/ssr";
+import { ApiWarmup } from "@/components/layout/api-warmup";
 import { Brand } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { AuthForm, type AuthMode } from "@/components/features/auth-form";
@@ -28,6 +29,7 @@ export default async function AuthPage({
 
   return (
     <div className="grid min-h-[100dvh] bg-[var(--canvas)] text-[var(--ink)] lg:grid-cols-[1fr_1.05fr]">
+      <ApiWarmup />
       <div className="flex min-w-0 flex-col justify-between px-4 pt-[calc(0.5rem+var(--safe-area-top))] pb-[calc(1rem+var(--safe-area-bottom))] sm:px-8 sm:py-6 lg:px-12">
         <header className="flex items-center justify-between gap-2">
           <Brand className="min-h-11 shrink-0" />

@@ -1,5 +1,15 @@
 # Progress
 
+## Phase 9I. Live site speed, bug fixes and public browsing
+
+- **Measured on the live site, 26 December 2026.** The first API request after a quiet spell took 24.5 s. Discover took 2.7 s with no plans in the database. One database query added about 210 ms because Render runs in `gcp-us-west1` and Neon in Singapore. Vercel rendered pages in `iad1`.
+- **Backend speed.** Relations load in one SQL statement. An empty Discover list went from 8 statements to 1, a full anonymous page from 9 to 2, a signed-in page from 11 to 4 and the inbox from 12 to 5. Group chats no longer load every member. Categories and towns are cached, preflight answers are reused and database connections stay open between visits. Timeouts now allow for a waking Neon compute.
+- **Images.** Covers have an 800px WebP copy for cards, and public images can stay in the browser cache for a day. Camera photos are scaled down before upload.
+- **Bugs.** Today ends at midnight in India. Unexpected errors log their type, code and stack frames. An outage shows a retry page instead of not found. Requests are limited per client address. API images load in local development.
+- **Interface.** Added `/explore` for visitors, profile photo upload, filters that survive Back and refresh, results that stay visible while filters change, and a note during slow starts. Desktop navigation now has one Discover destination with the Nearby and Explore switch. The sign-in library no longer loads on the landing page.
+- **Validation.** Both apps passed lint, type checks and production builds. 14 backend tests, 8 frontend unit tests, 31 production browser tests and 68 visual tests passed. No migration is required.
+- **Pending.** Deploy both apps, move the Render service to Singapore on an always-on instance and measure the live site again. Photo upload and card copies have not run against live Neon Object Storage. `npm audit` reports a mysql2 advisory through the Prisma CLI, which this PostgreSQL app does not use. The Phase 10 launch gates remain open.
+
 ## Phase 9H. Application performance engineering
 
 - **A · Baseline and audit.** Reproduced repeated profile, token, catalog, unread and Realtime requests against the production frontend build in headless Edge. Recorded mobile and desktop navigation, JavaScript transfer and skeleton times in [PERFORMANCE.md](PERFORMANCE.md). Live authenticated measurements remain unavailable. Next checkpoint is B.

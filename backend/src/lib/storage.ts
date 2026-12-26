@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -44,6 +44,47 @@ export function buildMessageAttachmentKey(
   extension: string
 ): string {
   return `messages/${conversationId}/${attachmentId}-${randomUUID()}.${extension}`;
+}
+
+function cardImageKey(key: string): string {
+  return `${key}.card.webp`;
+}
+
+/** Adds a version that changes with the stored object, so browsers can cache the response safely. */
+export function versionedImageUrl(path: string, storageKey: string): string {
+  return `${path}?v=${imageVersion(storageKey)}`;
+}
+
+export function imageVersion(storageKey: string): string {
+  return createHash("sha256").update(storageKey).digest("hex").slice(0, 12);
+}
+
+/** Stores a cover with its card copy. Reads fall back to the cover if the copy is missing. */
+export async function putCoverImage(
+  storage: ObjectStorage,
+  key: string,
+  image: { buffer: Buffer; mimeType: string; card: Buffer }
+): Promise<void> {
+  await Promise.all([
+    storage.putObject(key, image.buffer, image.mimeType),
+    storage.putObject(cardImageKey(key), image.card, "image/webp").catch(() => {}),
+  ]);
+}
+
+export async function getCoverImage(
+  storage: ObjectStorage,
+  key: string,
+  mimeType: string,
+  size?: "card"
+): Promise<StoredObject | null> {
+  const card = size === "card" ? await storage.getObject(cardImageKey(key)) : null;
+  if (card) return { body: card.body, mimeType: "image/webp" };
+  const cover = await storage.getObject(key);
+  return cover && { body: cover.body, mimeType };
+}
+
+export async function deleteCoverImage(storage: ObjectStorage, key: string): Promise<void> {
+  await Promise.all([storage.deleteObject(key), storage.deleteObject(cardImageKey(key))]);
 }
 
 function isNotFoundError(error: unknown): boolean {

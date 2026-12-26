@@ -18,6 +18,7 @@ import {
   WarningCircle,
   X,
 } from "@phosphor-icons/react";
+import { resolveApiMediaUrl } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import {
   approveParticipant,
@@ -294,7 +295,7 @@ export function HostParticipantsSheet({
                               <Image
                                 unoptimized
                                 referrerPolicy="no-referrer"
-                                src={item.user.profileImageUrl}
+                                src={resolveApiMediaUrl(item.user.profileImageUrl)!}
                                 alt={name}
                                 fill
                                 className="object-cover"

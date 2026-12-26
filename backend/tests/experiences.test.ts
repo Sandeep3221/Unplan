@@ -14,6 +14,7 @@ import sharp from "sharp";
 import { createApp } from "../src/app.ts";
 import { PrismaClient } from "../src/generated/prisma/client.ts";
 import type { ObjectStorage, StoredObject } from "../src/lib/storage.ts";
+import { endOfRegionDay } from "../src/modules/experiences/experiences.service.ts";
 import { saveProfile, syncIdentity } from "../src/modules/users/users.service.ts";
 import { onboarding } from "../src/modules/users/validation.ts";
 
@@ -225,8 +226,9 @@ test("experience engine enforces onboarding, ownership, lifecycle, privacy, disc
       body: validUploadForm,
     });
     assert.equal(uploadRes.status, 200);
-    assert.equal(memStorage.objects.size, 1);
-    const firstKey = [...memStorage.objects.keys()][0];
+    // The cover is stored with a smaller card copy.
+    assert.equal(memStorage.objects.size, 2);
+    const firstKeys = [...memStorage.objects.keys()];
 
     // Draft cover is blocked publicly, allowed to owner
     assert.equal((await fetch(apiBase + `/experiences/${draft.id}/cover`)).status, 404);
@@ -252,8 +254,8 @@ test("experience engine enforces onboarding, ownership, lifecycle, privacy, disc
       body: replaceForm,
     });
     assert.equal(replaceRes.status, 200);
-    assert.equal(memStorage.objects.size, 1);
-    assert.equal(memStorage.objects.has(firstKey), false);
+    assert.equal(memStorage.objects.size, 2);
+    assert.ok(firstKeys.every((key) => !memStorage.objects.has(key)));
 
     // 8. Date & capacity validation + past start time check on publish
     const now = Date.now();
@@ -306,7 +308,58 @@ test("experience engine enforces onboarding, ownership, lifecycle, privacy, disc
     assert.equal(published.status, "PUBLISHED");
 
     // Published cover is now publicly accessible
-    assert.equal((await fetch(apiBase + `/experiences/${draft.id}/cover`)).status, 200);
+    const plainCover = await fetch(apiBase + `/experiences/${draft.id}/cover`);
+    assert.equal(plainCover.status, 200);
+    assert.match(plainCover.headers.get("cache-control") ?? "", /no-store/);
+
+    // Only the current version of a public cover can be cached, and cards get the smaller copy
+    const listedCover = ((await (await fetch(apiBase + `/experiences/${published.slug}`)).json()) as {
+      data: { coverImage: { url: string } };
+    }).data.coverImage.url;
+    const coverUrl = new URL(listedCover, apiBase).href;
+    assert.equal((await fetch(coverUrl)).headers.get("cache-control"), "private, max-age=86400");
+    const cardRes = await fetch(coverUrl + "&size=card");
+    assert.equal(cardRes.headers.get("cache-control"), "private, max-age=86400");
+    assert.equal(cardRes.headers.get("content-type"), "image/webp");
+    const staleCover = await fetch(apiBase + `/experiences/${draft.id}/cover?v=outdated&size=card`);
+    assert.match(staleCover.headers.get("cache-control") ?? "", /no-store/);
+    const cardKey = [...memStorage.objects.keys()].find((key) => key.endsWith(".card.webp"));
+    assert.ok(cardKey);
+    memStorage.objects.delete(cardKey);
+    assert.equal((await fetch(coverUrl + "&size=card")).status, 200, "a missing card copy falls back to the cover");
+
+    // Profile photos are uploaded, cropped, replaced and removed with their stored object
+    const photoForm = () => {
+      const form = new FormData();
+      form.append("image", new Blob([new Uint8Array(pngBuf)], { type: "image/png" }), "me.png");
+      return form;
+    };
+    const setPhoto = async (method: "PUT" | "DELETE", token: string) => {
+      const res = await fetch(apiBase + "/account/avatar", {
+        method, headers: { Authorization: "Bearer " + token }, ...(method === "PUT" ? { body: photoForm() } : {}),
+      });
+      assert.equal(res.status, 200);
+      return ((await res.json()) as { data: { profileImageUrl: string | null } }).data.profileImageUrl;
+    };
+    assert.equal((await fetch(apiBase + "/account/avatar", { method: "PUT", body: photoForm() })).status, 401);
+    const beforePhotos = memStorage.objects.size;
+    const firstPhoto = await setPhoto("PUT", hostToken);
+    assert.ok(firstPhoto);
+    const photoRes = await fetch(new URL(firstPhoto, apiBase));
+    assert.equal(photoRes.status, 200);
+    const photoSize = await sharp(Buffer.from(await photoRes.arrayBuffer())).metadata();
+    assert.deepEqual([photoSize.format, photoSize.width, photoSize.height], ["webp", 320, 320]);
+    const secondPhoto = await setPhoto("PUT", hostToken);
+    assert.ok(secondPhoto && secondPhoto !== firstPhoto);
+    assert.equal((await fetch(new URL(firstPhoto, apiBase))).status, 404);
+    assert.equal(memStorage.objects.size, beforePhotos + 1);
+    assert.equal(await setPhoto("DELETE", hostToken), null);
+    assert.equal((await fetch(new URL(secondPhoto, apiBase))).status, 404);
+    assert.equal(memStorage.objects.size, beforePhotos);
+    assert.equal((await fetch(apiBase + "/avatars/not-a-user/file.webp")).status, 404);
+
+    // Towns and categories are the same for everyone and safe to cache briefly
+    assert.match((await fetch(apiBase + "/categories")).headers.get("cache-control") ?? "", /^public, max-age=60/);
 
     // 9. Public detail protects private fields
     const publicDetailRes = await fetch(apiBase + `/experiences/${published.slug}`);
@@ -374,7 +427,7 @@ test("experience engine enforces onboarding, ownership, lifecycle, privacy, disc
       headers: { Authorization: "Bearer " + hostToken },
       body: upload2Form,
     });
-    assert.equal(memStorage.objects.size, 2);
+    assert.equal(memStorage.objects.size, 3);
 
     const delDraftRes = await fetch(apiBase + `/experiences/${draft2.id}`, {
       method: "DELETE",
@@ -435,4 +488,10 @@ test("experience engine enforces onboarding, ownership, lifecycle, privacy, disc
     await socket.stop();
     await pg.close();
   }
+});
+
+test("today ends at midnight in India", () => {
+  // 01:00 and 23:30 on 27 December in Kalimpong
+  assert.equal(endOfRegionDay(new Date("2026-12-26T19:30:00Z")).toISOString(), "2026-12-27T18:29:59.999Z");
+  assert.equal(endOfRegionDay(new Date("2026-12-27T18:00:00Z")).toISOString(), "2026-12-27T18:29:59.999Z");
 });

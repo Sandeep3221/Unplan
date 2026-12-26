@@ -35,3 +35,12 @@ The two npm applications (`frontend/` and `backend/`) remain independently deplo
 - Mutations invalidate affected queries. Logout, account identity changes, authenticated access failures and known revocations clear affected server state and close the relevant Realtime or media lifecycle. Browser caches and tokens stay in memory. A same-origin broadcast announces explicit session changes without including identity or credentials.
 - Global Realtime reconciliation updates unread and active list queries through TanStack Query. The SDK loads when the server issues an enabled descriptor. A thread reads one initial message page and reconciles using its sequence and server timestamp. The server bounds the edit and tombstone scan to 250 recent sequence positions. Larger gaps and compatibility with an older backend use a fresh bounded tail.
 - Discovery and activity pagination preserve exact totals. A terminal page determines the total from its offset and row count. Ambiguous pages use an exact count. Unread counts use a parameterized aggregate over the access conditions shared with the Realtime inbox signal.
+
+## Reads, images and public pages
+
+- Prisma's `relationJoins` preview feature loads a record and its relations in one SQL statement. It is enabled in `schema.prisma` and applies to every relation read.
+- Each API process caches active categories and towns for five minutes. Admin changes clear that process's copy.
+- Conversation access loads the other member only for direct chats. Group access comes from participation or club membership.
+- Covers are stored with an 800px WebP card copy under `<key>.card.webp`. Both objects are replaced and deleted together.
+- `/explore` lists upcoming public plans without a session. Server-rendered public pages use `lib/public-api.ts`, which returns null for missing records and throws on an outage so `app/error.tsx` can offer a retry.
+- Discovery filters are mirrored in the address. Member queries retry dropped connections and `502`, `503` and `504` responses twice.

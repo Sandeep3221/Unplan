@@ -8,7 +8,7 @@ import { MemberProfile } from "@/components/features/member-profile";
 import { signOutMember } from "@/components/features/member-session";
 
 const ProfileEditor = dynamic(() => import("@/components/features/profile-editor").then((module) => module.ProfileEditor), {
-  loading: () => <p role="status">Loading profile editor?</p>,
+  loading: () => <p role="status">Loading profile editor...</p>,
 });
 
 export default function Page() {

@@ -4,6 +4,7 @@ import { Prisma } from "../generated/prisma/client.ts";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import { sendError } from "../lib/api-response.ts";
 import { AppError } from "../lib/http-error.ts";
+import { describeError } from "../lib/log-error.ts";
 
 export const notFound: RequestHandler = (_req, res) => {
   sendError(res, 404, "NOT_FOUND", "Route not found.");
@@ -21,9 +22,9 @@ export const handleError: ErrorRequestHandler = (error: unknown, req, res, next)
 
   if (error instanceof multer.MulterError) {
     if (error.code === "LIMIT_FILE_SIZE") {
-      return sendError(res, 413, "FILE_TOO_LARGE", "Cover image must be 5 MB or smaller.");
+      return sendError(res, 413, "FILE_TOO_LARGE", "Images must be 5 MB or smaller.");
     }
-    return sendError(res, 400, "INVALID_UPLOAD", "Upload a single valid cover image file.");
+    return sendError(res, 400, "INVALID_UPLOAD", "Upload a single valid image file.");
   }
 
   if (error instanceof ZodError) {
@@ -64,7 +65,8 @@ export const handleError: ErrorRequestHandler = (error: unknown, req, res, next)
       sendError(res, 415, "UNSUPPORTED_MEDIA_TYPE", "Request body encoding is unsupported.");
       return;
     default:
-      req.log.error("Unhandled request error");
+      // The matched route template identifies the endpoint without logging IDs or query strings.
+      req.log.error({ ...describeError(error), route: req.route?.path }, "Unhandled request error");
       sendError(res, 500, "INTERNAL_ERROR", "An unexpected error occurred.");
   }
 };

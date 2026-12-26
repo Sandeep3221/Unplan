@@ -158,6 +158,30 @@ test("returning through history restores a warm feed's mobile scroll position", 
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(top);
 });
 
+test("discovery filters survive a quick tab change, Back and refresh", async ({ page, context }) => {
+  test.skip(Boolean(process.env.UNPLAN_PERF_BASELINE), "Filters were not kept in the address");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setFixtureSession(context);
+  await installMobileFixtures(page, "populated", { origin, apiOrigin: "https://api.example.test" });
+  await page.goto("/home/discover");
+  await expect(page.getByRole("heading", { name: first.title! })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search experiences" });
+  await search.fill("forest");
+  await expect(page).toHaveURL(/\/home\/discover\?q=forest$/);
+  await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Clubs" }).click();
+  await expect(page.getByRole("heading", { name: "Communities", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue("forest");
+  await page.reload();
+  await expect(search).toHaveValue("forest");
+
+  // The address update from typing must not cancel a tab change that starts at the same time.
+  await search.fill("ride");
+  await page.getByRole("link", { name: "Explore", exact: true }).click();
+  await expect(page).toHaveURL(/\/home\/explore/);
+  await expect(page.getByRole("link", { name: "Explore", exact: true })).toHaveAttribute("aria-current", "page");
+});
+
 test("member tools share global signals and open a conversation signal only in its thread", async ({ page, context }) => {
   test.skip(Boolean(process.env.UNPLAN_PERF_BASELINE), "Phase 9H regression");
   await page.setViewportSize({ width: 390, height: 844 });

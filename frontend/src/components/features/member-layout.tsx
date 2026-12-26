@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ArrowCounterClockwise, WarningCircle } from "@phosphor-icons/react";
 import { categoriesQuery, locationsQuery, MemberAccess, useMemberProfile } from "@/hooks/member-queries";
 import { buttonClasses } from "@/components/ui/button";
+import { SlowLoadingNote } from "@/components/ui/slow-loading-note";
 import { MemberShell } from "./member-shell";
 import { signOutMember } from "./member-session";
 
@@ -14,6 +15,7 @@ function MemberSkeleton({ isOnboarding }: { isOnboarding: boolean }) {
   return (
     <div role="status" aria-label="Loading your profile" className="grid grid-cols-1 gap-4 md:gap-6">
       <span className="sr-only">Loading your profile...</span>
+      <SlowLoadingNote />
       {isOnboarding ? (
         <div className="mx-auto w-full max-w-2xl space-y-6 py-8">
           <div className="h-2 w-full animate-pulse rounded-full bg-[var(--surface-tint)]" />
